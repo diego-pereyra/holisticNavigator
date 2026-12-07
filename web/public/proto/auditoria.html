@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Auditoría UX-M · mapa primero</title>
+  <style>
+    :root {
+      --ink: #12252b;
+      --muted: #52696f;
+      --line: rgba(18, 37, 43, 0.16);
+      --accent: #087f8c;
+      --accent-2: #dff3f2;
+      --bg: #eef5f4;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      line-height: 1.45;
+    }
+    main { max-width: 980px; margin: 0 auto; padding: 24px 16px 64px; }
+    header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 24px; }
+    h1 { margin: 0; font-size: clamp(24px, 4vw, 38px); line-height: 1.05; }
+    h2 { margin: 30px 0 10px; font-size: 19px; }
+    p { margin: 0 0 10px; color: var(--muted); }
+    a { color: var(--accent); }
+    .pill { display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border-radius: 999px; background: var(--accent-2); color: #07525a; font-size: 12px; font-weight: 700; }
+    .links { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0; }
+    .links a { min-height: 46px; display: inline-flex; align-items: center; padding: 0 16px; border-radius: 12px; background: var(--ink); color: #fff; text-decoration: none; font-weight: 700; }
+    .links a.secondary { background: #fff; color: var(--ink); border: 1px solid var(--line); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+    .card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
+    ol, ul { margin: 8px 0 0; padding-left: 22px; color: var(--muted); }
+    li { margin: 6px 0; }
+    table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); font-size: 14px; }
+    th { background: #f6faf9; font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; }
+    form { display: grid; gap: 12px; }
+    label { display: grid; gap: 5px; font-size: 13px; font-weight: 700; }
+    input, select, textarea, button { font: inherit; }
+    input, select, textarea {
+      width: 100%;
+      min-height: 44px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 9px 11px;
+      background: #fff;
+      color: var(--ink);
+    }
+    textarea { min-height: 84px; resize: vertical; }
+    .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+    button {
+      min-height: 46px;
+      border: 0;
+      border-radius: 12px;
+      padding: 0 16px;
+      background: var(--accent);
+      color: #fff;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button.secondary { background: #fff; color: var(--ink); border: 1px solid var(--line); }
+    #saved { margin-top: 14px; }
+    .saved-row { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 8px 0; font-size: 13px; }
+    .muted { color: var(--muted); font-weight: 400; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <div class="pill">UX-M.0 · prototipo</div>
+        <h1>Auditoría de usabilidad adversaria</h1>
+      </div>
+    </header>
+    <p>Objetivo: validar si el mapa deja de sentirse tapado y si el cambio seleccionado se entiende sin scrollear. Probar A y B en el mismo dispositivo, en este orden, sin ayuda.</p>
+
+    <div class="links">
+      <a href="index.html?variant=A">Probar variante A</a>
+      <a href="index.html?variant=B" class="secondary">Probar variante B</a>
+      <a href="index.html" class="secondary">Abrir prototipo</a>
+    </div>
+
+    <h2>Tareas</h2>
+    <div class="grid">
+      <div class="card">
+        <strong>T1 · Encontrar la ruta</strong>
+        <p>Entrá a la AN98A y decí en voz alta dónde está el mapa y dónde está la ficha.</p>
+      </div>
+      <div class="card">
+        <strong>T2 · Seleccionar un waypoint</strong>
+        <p>Tocá Costa 3. ¿Qué cambió en el mapa? ¿Qué cambió en el panel?</p>
+      </div>
+      <div class="card">
+        <strong>T3 · Ver un cambio</strong>
+        <p>Entrá en Editar, mové el waypoint y mirá el cambio de millas/ETA. ¿Tuviste que scrollear?</p>
+      </div>
+      <div class="card">
+        <strong>T4 · Cambiar de variante</strong>
+        <p>Probá la otra variante y decí cuál se parece más a Navionics.</p>
+      </div>
+      <div class="card">
+        <strong>T5 · Simular</strong>
+        <p>Iniciá la simulación. ¿Se entiende que el barco avanza sin perder el mapa?</p>
+      </div>
+      <div class="card">
+        <strong>T6 · Cancelar y deshacer</strong>
+        <p>Mové un waypoint, cancelá y después aplicá. ¿Queda claro qué se guardó?</p>
+      </div>
+      <div class="card">
+        <strong>T7 · Una mano y sol</strong>
+        <p>Repetí T2 y T3 con una sola mano, en horizontal y con brillo. ¿Los botones quedan alcanzables?</p>
+      </div>
+      <div class="card">
+        <strong>T8 · Postura Navionics</strong>
+        <p>¿El mapa se siente protagonista o el panel sigue mandando? Anotá la frase exacta.</p>
+      </div>
+    </div>
+
+    <h2>Criterios de aceptación</h2>
+    <table>
+      <thead><tr><th>Métrica</th><th>Umbral</th></tr></thead>
+      <tbody>
+        <tr><td>Mapa útil con panel abierto en tablet</td><td>≥ 55 %</td></tr>
+        <tr><td>Mapa útil con panel colapsado</td><td>≥ 85 %</td></tr>
+        <tr><td>Cambio visible tras seleccionar/editar</td><td>≤ 300 ms</td></tr>
+        <tr><td>Tiempo en detectar el cambio</td><td>&lt; 2 s</td></tr>
+        <tr><td>Éxito en las 8 tareas</td><td>≥ 90 %</td></tr>
+        <tr><td>Errores críticos</td><td>0</td></tr>
+        <tr><td>SUS</td><td>≥ 80</td></tr>
+        <tr><td>Pasos para “ver el cambio”</td><td>≤ 2</td></tr>
+      </tbody>
+    </table>
+
+    <h2>Registrar observación</h2>
+    <div class="card">
+      <form id="obs-form">
+        <div class="row">
+          <label>Variante
+            <select name="variant" required>
+              <option>A · inspector lateral</option>
+              <option>B · tarjeta inferior</option>
+            </select>
+          </label>
+          <label>Dispositivo
+            <select name="device" required>
+              <option>Celular vertical</option>
+              <option>Celular apaisado</option>
+              <option>Tablet vertical</option>
+              <option>Tablet apaisado</option>
+              <option>Escritorio</option>
+            </select>
+          </label>
+          <label>Tarea
+            <select name="task" required>
+              <option>T1</option><option>T2</option><option>T3</option><option>T4</option>
+              <option>T5</option><option>T6</option><option>T7</option><option>T8</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <label>¿Salió?
+            <select name="success" required>
+              <option>Sí</option>
+              <option>No</option>
+              <option>Parcial</option>
+            </select>
+          </label>
+          <label>Segundos
+            <input name="seconds" type="number" min="0" step="0.1" placeholder="12.4">
+          </label>
+          <label>Mapa visible %
+            <input name="map" type="number" min="0" max="100" step="1" placeholder="62">
+          </label>
+        </div>
+        <label>Observación
+          <textarea name="notes" placeholder="Qué hizo, dónde se trabó, qué dijo"></textarea>
+        </label>
+        <div class="row">
+          <button type="submit">Guardar observación</button>
+          <button type="button" class="secondary" id="download">Descargar JSON</button>
+          <button type="button" class="secondary" id="clear">Borrar todo</button>
+        </div>
+      </form>
+      <div id="saved"></div>
+    </div>
+
+    <h2>Guion para Diego</h2>
+    <ol>
+      <li>Probar A primero, después B, sin leer esta lista en voz alta.</li>
+      <li>Pensar en voz alta: “acá veo…”, “esto me tapa…”, “esto no me muestra…”.</li>
+      <li>No defender el prototipo: si algo no se entiende, es un hallazgo.</li>
+      <li>Al final, elegir A o B y decir por qué en una frase.</li>
+      <li>Recién después de Diego, repetir con Martín como auditor Navionics.</li>
+    </ol>
+  </main>
+
+  <script>
+    const key = "ux-m-audit";
+    const form = document.getElementById("obs-form");
+    const saved = document.getElementById("saved");
+
+    function read() {
+      try { return JSON.parse(localStorage.getItem(key) || "[]"); } catch { return []; }
+    }
+
+    function write(rows) {
+      localStorage.setItem(key, JSON.stringify(rows));
+      render();
+    }
+
+    function render() {
+      const rows = read();
+      saved.innerHTML = "";
+      if (!rows.length) {
+        saved.innerHTML = '<p class="muted">Todavía no hay observaciones.</p>';
+        return;
+      }
+      for (const row of rows.slice().reverse()) {
+        const div = document.createElement("div");
+        div.className = "saved-row";
+        div.textContent = `${row.variant} · ${row.device} · ${row.task} · ${row.success} · ${row.seconds || "?"} s · mapa ${row.map || "?"} % · ${row.notes || "sin nota"}`;
+        saved.append(div);
+      }
+    }
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const data = Object.fromEntries(new FormData(form).entries());
+      data.created = new Date().toISOString();
+      write(read().concat(data));
+      form.reset();
+    });
+
+    document.getElementById("download").addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(read(), null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "auditoria-ux-m.json";
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+
+    document.getElementById("clear").addEventListener("click", () => {
+      if (confirm("¿Borrar todas las observaciones guardadas?")) write([]);
+    });
+
+    render();
+  </script>
+</body>
+</html>

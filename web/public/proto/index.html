@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>UX-M · prototipo mapa primero</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-variant="A">
+  <iframe id="map" title="Mapa Holistic Navigator" src="../?route=AN98&variant=AN98A"></iframe>
+
+  <header class="topbar">
+    <div class="brand">
+      <strong>UX-M</strong>
+      <span>prototipo · datos de muestra</span>
+    </div>
+    <div class="variant-switch" role="group" aria-label="Variante de layout">
+      <button type="button" data-variant="A" class="on">A · inspector</button>
+      <button type="button" data-variant="B">B · tarjeta</button>
+    </div>
+    <a class="audit-link" href="auditoria.html">Auditoría</a>
+  </header>
+
+  <div id="hud" class="hud" hidden>
+    <span id="hud-wp">Costa 3</span>
+    <strong id="hud-distance">12,4 nm</strong>
+    <span id="hud-bearing">rumbo 026°</span>
+  </div>
+
+  <aside id="panel" class="panel" aria-label="Ficha de ruta">
+    <button id="rail-open" class="rail-open" type="button" aria-label="Abrir ficha">Ruta</button>
+
+    <div class="panel-content">
+      <div class="panel-head">
+        <div class="eyebrow">Ruta del libro · AN98A</div>
+        <div class="title-row">
+          <h1>Cristobal → Miami</h1>
+          <button id="collapse" class="btn ghost" type="button">Ver mapa</button>
+        </div>
+        <div class="metrics">
+          <span id="total">1254 nm</span>
+          <span>9 días</span>
+          <span>Costera</span>
+        </div>
+        <div class="head-actions">
+          <button class="btn primary" type="button" id="simulate">Simular</button>
+          <button class="btn" type="button" id="edit">Editar</button>
+        </div>
+      </div>
+
+      <div class="wp-strip" role="list" aria-label="Waypoints Costa">
+        <button type="button" class="wp" data-wp="1">Costa 1</button>
+        <button type="button" class="wp" data-wp="2">Costa 2</button>
+        <button type="button" class="wp on" data-wp="3">Costa 3</button>
+        <button type="button" class="wp" data-wp="4">Costa 4</button>
+        <button type="button" class="wp" data-wp="5">Costa 5</button>
+        <button type="button" class="wp" data-wp="6">Costa 6</button>
+        <button type="button" class="wp" data-wp="7">Costa 7</button>
+        <button type="button" class="wp" data-wp="8">Costa 8</button>
+      </div>
+
+      <section class="details">
+        <button id="details-toggle" class="details-toggle" type="button" aria-expanded="true">
+          <span>Detalle del tramo</span>
+          <span class="chev">▾</span>
+        </button>
+        <div id="details-body" class="details-body">
+          <p id="detail-text">Costa 3 · tramo seleccionado. El mapa queda visible y el cambio se muestra en el HUD.</p>
+          <div id="diff" class="diff" hidden>
+            <span>1254 nm</span>
+            <strong>→ 1238 nm</strong>
+            <span class="diff-eta">ETA −6 h</span>
+          </div>
+          <button id="move-wp" class="btn" type="button" hidden>Mover waypoint 5 nm</button>
+        </div>
+      </section>
+
+      <div id="editbar" class="editbar" hidden>
+        <span>Preview de edición</span>
+        <div>
+          <button id="apply" class="btn primary" type="button">Aplicar</button>
+          <button id="cancel" class="btn" type="button">Cancelar</button>
+        </div>
+      </div>
+    </div>
+
+    <button id="expand" class="expand" type="button" aria-label="Expandir tarjeta">Detalles</button>
+  </aside>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
