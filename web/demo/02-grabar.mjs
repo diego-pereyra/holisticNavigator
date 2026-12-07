@@ -534,6 +534,28 @@ async function actuar(page, a) {
         console.log(`  [reloj] "${antes}" → "${despues}" ${ok ? "AVANZA" : "DETENIDO"}`);
         return ok;
       }
+      case "verificar-marcador": {
+        const leer = () =>
+          page.locator(".hn-sim-badge").first().evaluate((n) => ({
+            lat: Number(n.dataset.lat),
+            lon: Number(n.dataset.lon),
+          })).catch(() => null);
+        const antes = await leer();
+        await sleep(a.ms ?? 2500);
+        const despues = await leer();
+        const nm =
+          antes && despues && Number.isFinite(antes.lat) && Number.isFinite(despues.lat)
+            ? Math.hypot(
+                (despues.lat - antes.lat) * 60,
+                (despues.lon - antes.lon) * 60 * Math.cos(((antes.lat + despues.lat) / 2) * Math.PI / 180),
+              )
+            : 0;
+        const ok = nm >= (a.min_nm ?? 5);
+        console.log(
+          `  [marcador] ${antes?.lat?.toFixed(3)},${antes?.lon?.toFixed(3)} → ${despues?.lat?.toFixed(3)},${despues?.lon?.toFixed(3)} = ${nm.toFixed(1)} nm ${ok ? "AVANZA" : "DETENIDO"}`,
+        );
+        return ok;
+      }
       case "screenshot": {
         await page.screenshot({ path: join(OUT, "shots", a.v) }).catch(() => undefined);
         console.log(`  [foto] shots/${a.v}`);

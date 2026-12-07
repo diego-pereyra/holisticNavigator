@@ -1,5 +1,5 @@
 {
-  "version": 16,
+  "version": 17,
  "viewport": {
   "width": 432,
   "height": 768
@@ -785,18 +785,23 @@
        "t": "scroll-top",
        "sel": ".hn-sheet.hn-ficha-open .hn-col-ficha"
       },
-      {
-       "t": "click-texto",
-       "v": "Simular travesía"
-      },
-      {
-       "t": "esperar-texto",
-       "v": "Día 1",
-       "ms": 20000
-      },
-      {
-       "t": "verificar-metricas",
-       "sel": [".hn-sim-days", ".hn-sim-progress", ".hn-sim-days-info", ".hn-sim-days-slider"],
+       {
+        "t": "click-texto",
+        "v": "Simular travesía"
+       },
+       {
+        "t": "esperar-texto",
+        "v": "Día 1",
+        "ms": 20000
+       },
+       {
+        "t": "verificar-marcador",
+        "ms": 3000,
+        "min_nm": 5
+       },
+       {
+        "t": "verificar-metricas",
+        "sel": [".hn-sim-days", ".hn-sim-progress", ".hn-sim-days-info", ".hn-sim-days-slider"],
        "partes": ["Día", ":", "en 3 h", "kn", "rumbo", "viento"]
       },
       {
@@ -932,13 +937,18 @@
        "t": "click-texto",
        "v": "Simular travesía"
       },
-      {
-       "t": "esperar-texto",
-       "v": "Día 1",
-       "ms": 8000
-      },
        {
-        "t": "forzar-peek"
+        "t": "esperar-texto",
+        "v": "Día 1",
+        "ms": 8000
+       },
+       {
+        "t": "verificar-marcador",
+        "ms": 3000,
+        "min_nm": 5
+       },
+       {
+         "t": "forzar-peek"
        },
        {
         "t": "medir-mapa"

@@ -4503,6 +4503,10 @@ function optSimApply(): void {
   if (optSim.info) optSim.info.textContent = metricas;
   if (optSim.badgeClock) optSim.badgeClock.textContent = reloj;
   if (optSim.badgeInfo) optSim.badgeInfo.textContent = metricas;
+  if (optSim.badge) {
+    optSim.badge.dataset.lat = String(st.lat);
+    optSim.badge.dataset.lon = String(st.lon);
+  }
   if (optSim.slider) optSim.slider.value = String(st.index + 1);
 }
 
@@ -4704,6 +4708,9 @@ function renderFichaDetail(ui: UiState, head: HTMLElement, host: HTMLElement, d:
     const g = selectedGeometry(ui, d.code);
     const wind = simWindFor(ui);
     if (!g || g.coords.length < 2 || !wind) return;
+    const variant = ui.variant().startsWith(d.code) ? ui.variant() : (d.variants[0]?.id ?? null);
+    ui.active.set({ code: d.code, chapter: d.chapter, variant });
+    fitTo(ui, g.coords);
     const track = timedTrack(g.coords, Date.now(), wind, polarActual(ui));
     optSimOpen(ui, head, track, wind, "ficha");
   });
