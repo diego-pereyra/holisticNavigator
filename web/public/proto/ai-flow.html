@@ -1,0 +1,905 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Flujo IA · capa separada sobre el front</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --ocean: #07111d;
+      --panel: #0c1927;
+      --panel-2: #102235;
+      --line: #22384e;
+      --ink: #eaf3f4;
+      --muted: #93a9b8;
+      --ia: #4fc3f7;
+      --worker: #00e676;
+      --front: #80cbc4;
+      --data: #b388ff;
+      --action: #ffcc80;
+      --alarm: #ff1744;
+      --shadow: 0 24px 80px rgba(0, 0, 0, 0.42);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body { min-height: 100%; }
+
+    body {
+      margin: 0;
+      background:
+        radial-gradient(circle at 14% 0%, rgba(79, 195, 247, 0.11), transparent 34rem),
+        radial-gradient(circle at 96% 96%, rgba(179, 136, 255, 0.10), transparent 30rem),
+        var(--ocean);
+      color: var(--ink);
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+
+    button { font: inherit; }
+
+    .wrap {
+      width: min(1600px, 100%);
+      margin: 0 auto;
+      padding: 22px clamp(14px, 2.5vw, 36px) 34px;
+    }
+
+    header {
+      display: flex;
+      align-items: end;
+      justify-content: space-between;
+      gap: 24px;
+      margin-bottom: 18px;
+    }
+
+    .kicker {
+      margin: 0 0 4px;
+      color: var(--ia);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(24px, 3vw, 42px);
+      line-height: 1.02;
+      letter-spacing: -0.03em;
+    }
+
+    .subtitle {
+      max-width: 62ch;
+      margin: 8px 0 0;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: end;
+      gap: 8px;
+      min-width: 300px;
+    }
+
+    .btn {
+      min-height: 42px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 0 14px;
+      background: var(--panel);
+      color: var(--ink);
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn:hover { border-color: var(--ia); }
+
+    .btn.primary {
+      border-color: var(--ia);
+      background: var(--ia);
+      color: #06121d;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+      gap: 18px;
+      align-items: stretch;
+    }
+
+    .diagram-card, .step-panel {
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      background: linear-gradient(180deg, rgba(16, 34, 53, 0.86), rgba(8, 18, 30, 0.95));
+      box-shadow: var(--shadow);
+    }
+
+    .diagram-card { min-width: 0; padding: 14px; }
+
+    .diagram-top {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      padding: 2px 4px 12px;
+    }
+
+    .context-chip {
+      display: inline-flex;
+      gap: 8px;
+      align-items: center;
+      min-height: 30px;
+      border: 1px solid rgba(79, 195, 247, 0.28);
+      border-radius: 999px;
+      padding: 0 11px;
+      background: rgba(79, 195, 247, 0.08);
+      color: #c8e9f5;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .context-chip::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--ia);
+      box-shadow: 0 0 0 4px rgba(79, 195, 247, 0.12);
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+
+    .canvas {
+      overflow-x: auto;
+      overscroll-behavior-inline: contain;
+      border-radius: 14px;
+      background:
+        linear-gradient(rgba(79, 195, 247, 0.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(79, 195, 247, 0.035) 1px, transparent 1px),
+        rgba(4, 12, 21, 0.66);
+      background-size: 36px 36px;
+    }
+
+    svg#flow {
+      display: block;
+      width: 100%;
+      min-width: 940px;
+      height: auto;
+    }
+
+    .lifeline {
+      stroke: #22384e;
+      stroke-width: 1;
+      stroke-dasharray: 4 8;
+    }
+
+    .actor {
+      transition: opacity 220ms ease;
+    }
+
+    .actor .actor-pill {
+      fill: #0b1b2a;
+      stroke: var(--tint);
+      stroke-opacity: 0.45;
+      stroke-width: 1.2;
+    }
+
+    .actor .actor-bar {
+      fill: var(--tint);
+      opacity: 0.72;
+    }
+
+    .actor .actor-label {
+      fill: var(--ink);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+    }
+
+    .actor .actor-role {
+      fill: var(--muted);
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+    }
+
+    .actor.active .actor-pill {
+      stroke-opacity: 1;
+      filter: url(#glow);
+    }
+
+    .actor.active .actor-bar { opacity: 1; }
+
+    svg.has-focus .actor:not(.active) { opacity: 0.46; }
+
+    .msg-path {
+      fill: none;
+      stroke: var(--msg);
+      stroke-width: 1.5;
+      stroke-opacity: 0.18;
+      transition: stroke-opacity 220ms ease, stroke-width 220ms ease;
+    }
+
+    .msg-path.active {
+      stroke-opacity: 0.98;
+      stroke-width: 2.2;
+      filter: url(#glow);
+    }
+
+    .msg-label {
+      fill: #d6e6ed;
+      font-size: 11px;
+      font-weight: 700;
+      paint-order: stroke;
+      stroke: #07111d;
+      stroke-width: 5px;
+      stroke-linejoin: round;
+      opacity: 0.34;
+      transition: opacity 220ms ease, fill 220ms ease;
+    }
+
+    .msg-label.active {
+      fill: #ffffff;
+      opacity: 1;
+    }
+
+    .packet {
+      fill: var(--msg);
+      opacity: 0;
+      filter: url(#glow);
+    }
+
+    .step-panel {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      padding: 18px;
+    }
+
+    .step-count {
+      color: var(--ia);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+    }
+
+    .step-panel h2 {
+      margin: 8px 0 8px;
+      font-size: clamp(21px, 2vw, 29px);
+      line-height: 1.06;
+      letter-spacing: -0.02em;
+    }
+
+    .step-body {
+      margin: 0;
+      color: #c7d8df;
+      font-size: 14px;
+      line-height: 1.55;
+    }
+
+    .invariant {
+      margin-top: 14px;
+      border-left: 3px solid var(--action);
+      border-radius: 0 12px 12px 0;
+      padding: 10px 12px;
+      background: rgba(255, 204, 128, 0.08);
+      color: #f6dfbb;
+      font-size: 12px;
+      line-height: 1.45;
+      font-weight: 650;
+    }
+
+    .signals {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 14px;
+    }
+
+    .signal {
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 5px 9px;
+      background: rgba(255, 255, 255, 0.03);
+      color: #c4d6de;
+      font-size: 10.5px;
+      font-weight: 750;
+    }
+
+    .contract {
+      margin-top: auto;
+      padding-top: 18px;
+    }
+
+    .contract h3 {
+      margin: 0 0 8px;
+      color: var(--muted);
+      font-size: 10.5px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    .contract-grid {
+      display: grid;
+      gap: 7px;
+    }
+
+    .contract-row {
+      display: grid;
+      grid-template-columns: 76px 1fr;
+      gap: 8px;
+      align-items: start;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 8px 9px;
+      background: rgba(255, 255, 255, 0.025);
+      font-size: 11px;
+      line-height: 1.35;
+    }
+
+    .contract-row b { color: var(--ink); }
+    .contract-row span { color: var(--muted); }
+
+    .timeline {
+      display: grid;
+      gap: 8px;
+      margin-top: 14px;
+    }
+
+    .rail {
+      height: 5px;
+      overflow: hidden;
+      border-radius: 999px;
+      background: #15283c;
+    }
+
+    .rail span {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border-radius: inherit;
+      background: linear-gradient(90deg, var(--ia), var(--worker));
+      transform-origin: left;
+      transform: scaleX(var(--progress, 0.09));
+      transition: transform 260ms ease;
+    }
+
+    .dots {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .dot-btn {
+      width: 22px;
+      height: 22px;
+      border: 1px solid var(--line);
+      border-radius: 50%;
+      padding: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 9px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .dot-btn.on {
+      border-color: var(--ia);
+      background: var(--ia);
+      color: #06121d;
+    }
+
+    .rules {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 18px;
+    }
+
+    .rule {
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 13px 14px;
+      background: rgba(12, 25, 39, 0.76);
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    .rule b {
+      display: block;
+      margin-bottom: 3px;
+      color: var(--ink);
+      font-size: 12.5px;
+    }
+
+    .rule.accent { border-color: rgba(255, 204, 128, 0.35); }
+    .rule.data { border-color: rgba(179, 136, 255, 0.3); }
+    .rule.offline { border-color: rgba(255, 23, 68, 0.38); }
+
+    .offline-badge {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      border: 1px solid rgba(255, 23, 68, 0.42);
+      border-radius: 12px;
+      padding: 8px 10px;
+      background: rgba(255, 23, 68, 0.09);
+      color: #ffb3c0;
+      font-size: 11px;
+      font-weight: 750;
+    }
+
+    body.offline .offline-badge { display: inline-flex; }
+    body.offline .actor[data-actor="worker"] { opacity: 0.28; }
+
+    @media (max-width: 1050px) {
+      header { align-items: start; flex-direction: column; }
+      .controls { justify-content: start; }
+      .layout { grid-template-columns: 1fr; }
+      .step-panel { min-height: 420px; }
+      .rules { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    @media (max-width: 600px) {
+      .wrap { padding: 14px 10px 24px; }
+      .diagram-card { padding: 10px; }
+      .rules { grid-template-columns: 1fr; }
+      .step-panel { padding: 15px; }
+      .controls .btn { flex: 1; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        scroll-behavior: auto !important;
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <p class="kicker">Contrato de interacción</p>
+        <h1>La IA pide, el front decide.</h1>
+        <p class="subtitle">
+          La capa de IA tiene su propio frente y se monta sobre el front terminado. No toca el mapa:
+          lee una foto del estado y propone acciones que el front valida y aplica.
+        </p>
+      </div>
+      <div class="controls" aria-label="Controles del diagrama">
+        <button class="btn" id="prev" type="button">Anterior</button>
+        <button class="btn primary" id="play" type="button">Pausa</button>
+        <button class="btn" id="next" type="button">Siguiente</button>
+        <button class="btn" id="offline" type="button">Modo sin red</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="diagram-card" aria-label="Secuencia de interacción entre la IA y el front">
+        <div class="diagram-top">
+          <span class="context-chip">AN98A · waypoint 4 de 12 · marzo · Atlántico Norte</span>
+          <div class="legend" aria-hidden="true">
+            <span style="color: var(--ia)"><i class="dot"></i>consulta</span>
+            <span style="color: var(--worker)"><i class="dot"></i>evidencia</span>
+            <span style="color: var(--action)"><i class="dot"></i>acción</span>
+            <span style="color: var(--front)"><i class="dot"></i>estado</span>
+          </div>
+        </div>
+
+        <div class="canvas">
+          <svg id="flow" viewBox="0 0 1120 700" role="img" aria-labelledby="flow-title flow-desc">
+            <title id="flow-title">Flujo entre navegante, capa IA, Worker, front base y fuentes</title>
+            <desc id="flow-desc">Secuencia animada de once pasos donde la IA lee contexto, consulta al Worker, recibe respuestas con citas y envía intenciones que el front valida antes de modificar el mapa.</desc>
+            <defs>
+              <filter id="glow" x="-80%" y="-80%" width="260%" height="260%">
+                <feGaussianBlur stdDeviation="3.4" result="blur"></feGaussianBlur>
+                <feMerge>
+                  <feMergeNode in="blur"></feMergeNode>
+                  <feMergeNode in="SourceGraphic"></feMergeNode>
+                </feMerge>
+              </filter>
+              <marker id="arrow-query" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="#4fc3f7"></path>
+              </marker>
+              <marker id="arrow-data" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="#00e676"></path>
+              </marker>
+              <marker id="arrow-action" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="#ffcc80"></path>
+              </marker>
+              <marker id="arrow-state" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="#80cbc4"></path>
+              </marker>
+            </defs>
+            <g id="lanes"></g>
+            <g id="messages"></g>
+            <g id="packets"></g>
+          </svg>
+        </div>
+      </section>
+
+      <aside class="step-panel" aria-live="polite">
+        <div class="step-count" id="step-count">Paso 1 de 11</div>
+        <h2 id="step-title">Abrir el asistente</h2>
+        <p class="step-body" id="step-body"></p>
+        <div class="invariant" id="step-invariant"></div>
+        <div class="signals" id="step-signals"></div>
+
+        <div class="timeline">
+          <div class="rail" aria-hidden="true"><span id="progress"></span></div>
+          <div class="dots" id="dots" aria-label="Ir a un paso"></div>
+          <div class="offline-badge">Sin red: no se consulta al Worker. El front sigue navegando.</div>
+        </div>
+
+        <div class="contract">
+          <h3>Contrato mínimo</h3>
+          <div class="contract-grid">
+            <div class="contract-row"><b>Lee</b><span>FrontContext de solo lectura: ruta, variante, waypoint, posición, mes y zoom.</span></div>
+            <div class="contract-row"><b>Devuelve</b><span>Respuesta corta, citas del libro/catálogo e intención opcional.</span></div>
+            <div class="contract-row"><b>Ejecuta</b><span>Solo el front aplica la intención, después del preview y la confirmación.</span></div>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <section class="rules" aria-label="Reglas de interacción">
+      <article class="rule"><b>La IA no toca el mapa</b>Ni el DOM ni las señales del front. Solo lee una foto y emite intenciones tipadas.</article>
+      <article class="rule accent"><b>Preview y confirmación</b>Toda acción se muestra antes: “Seleccionar AN98A · Marcar WP 4”. Nada se aplica solo.</article>
+      <article class="rule data"><b>Sin cita, no hay respuesta</b>Si el libro y el catálogo no alcanzan, responde “no está en el libro” en vez de inventar.</article>
+      <article class="rule offline"><b>Sin red, la app sigue</b>La IA se apaga o usa respuestas guardadas; la carta, la ficha y la navegación siguen igual.</article>
+    </section>
+  </div>
+
+  <script>
+    const actors = [
+      { id: "user", label: "Navegante", role: "pregunta y confirma", x: 86, tint: "#ffcc80" },
+      { id: "ia", label: "Capa IA", role: "su propio frente", x: 316, tint: "#4fc3f7" },
+      { id: "worker", label: "Worker IA", role: "clave y grounding", x: 546, tint: "#00e676" },
+      { id: "front", label: "Front base", role: "dueño del estado", x: 776, tint: "#80cbc4" },
+      { id: "data", label: "Libro + catálogo", role: "evidencia citada", x: 1010, tint: "#b388ff" }
+    ];
+
+    const steps = [
+      {
+        title: "Abrir el asistente",
+        body: "El navegante abre la capa IA sobre el mapa. La ruta activa, la ficha y el encuadre quedan intactos.",
+        invariant: "La IA nace como una capa aparte: si se cierra, el front sigue exactamente igual.",
+        signals: ["navegante → capa IA", "sin cambios en el front"],
+        messages: [{ from: "user", to: "ia", label: "abre «Consultar»", y: 150, kind: "action" }]
+      },
+      {
+        title: "Contexto de solo lectura",
+        body: "La IA pide una foto del estado y el front responde con un snapshot. No hay acceso directo a las señales ni al DOM.",
+        invariant: "La IA nunca lee el mapa por su cuenta: recibe exactamente lo que el front decide exponer.",
+        signals: ["ia → front", "front → ia", "FrontContext"],
+        messages: [
+          { from: "ia", to: "front", label: "pide contexto", y: 190, kind: "query" },
+          { from: "front", to: "ia", label: "FrontContext · solo lectura", y: 226, kind: "state" }
+        ]
+      },
+      {
+        title: "Pregunta en lenguaje natural",
+        body: "El navegante pregunta lo que necesita para decidir. La IA no ejecuta nada todavía: solo interpreta.",
+        invariant: "La pregunta puede ser amplia; el contexto acota la respuesta a esta ruta y a este momento.",
+        signals: ["navegante → capa IA", "pregunta"],
+        messages: [{ from: "user", to: "ia", label: "«¿Conviene salir en marzo?»", y: 268, kind: "action" }]
+      },
+      {
+        title: "Consulta al Worker",
+        body: "La capa IA manda pregunta + contexto al Worker. La clave del modelo vive del lado servidor y nunca entra al navegador.",
+        invariant: "El Worker puede medir, limitar y auditar; la app no guarda conversaciones.",
+        signals: ["ia → worker", "pregunta + contexto", "secreto del servidor"],
+        messages: [{ from: "ia", to: "worker", label: "pregunta + contexto", y: 310, kind: "query" }]
+      },
+      {
+        title: "Grounding en el libro y el catálogo",
+        body: "El Worker busca pasajes y rutas que sostengan la respuesta. Primero evidencia, después redacción.",
+        invariant: "Si no hay evidencia suficiente, la respuesta correcta es «no está en el libro».",
+        signals: ["worker → fuentes", "fuentes → worker", "grounding"],
+        messages: [
+          { from: "worker", to: "data", label: "busca pasajes y rutas", y: 352, kind: "query" },
+          { from: "data", to: "worker", label: "evidencia citada", y: 388, kind: "data" }
+        ]
+      },
+      {
+        title: "Respuesta con citas",
+        body: "El Worker devuelve un texto breve, las fuentes y, si corresponde, una intención estructurada para el front.",
+        invariant: "El modelo no inventa acciones: la intención se valida contra el catálogo antes de mostrarse.",
+        signals: ["worker → ia", "texto + citas", "intent opcional"],
+        messages: [{ from: "worker", to: "ia", label: "respuesta + citas + intent", y: 430, kind: "data" }]
+      },
+      {
+        title: "Preview de la acción",
+        body: "La IA muestra la respuesta y, si hay una acción, un preview explícito con Confirmar y Cancelar.",
+        invariant: "La IA propone; el navegante decide. Ninguna acción se aplica por el solo hecho de responder.",
+        signals: ["ia → navegante", "preview", "confirmar / cancelar"],
+        messages: [{ from: "ia", to: "user", label: "preview de acción", y: 472, kind: "action" }]
+      },
+      {
+        title: "Confirmación explícita",
+        body: "El navegante toca Confirmar. La orden recién ahí sale de la capa IA hacia el front.",
+        invariant: "Sin confirmación no hay cambio de ruta, waypoint ni mes.",
+        signals: ["navegante → capa IA", "confirmar"],
+        messages: [{ from: "user", to: "ia", label: "confirmar", y: 512, kind: "action" }]
+      },
+      {
+        title: "Intención tipada",
+        body: "La IA envía un comando validable, por ejemplo seleccionar una ruta o resaltar un waypoint. No toca el mapa.",
+        invariant: "El puente acepta un vocabulario cerrado de intenciones, no código ni selectores.",
+        signals: ["ia → front", "Intención tipada", "sin DOM"],
+        messages: [{ from: "ia", to: "front", label: "seleccionar ruta · marcar WP 4", y: 554, kind: "action" }]
+      },
+      {
+        title: "El front valida y aplica",
+        body: "El front verifica que la ruta y el waypoint existan, aplica el cambio y actualiza mapa y ficha.",
+        invariant: "El front conserva la autoridad final: puede rechazar una intención inválida o fuera de contexto.",
+        signals: ["front interno", "valida", "aplica"],
+        messages: [{ from: "front", to: "front", label: "valida y aplica", y: 596, kind: "state" }]
+      },
+      {
+        title: "Estado de vuelta",
+        body: "El front emite el nuevo estado. La IA actualiza su contexto y deja la respuesta anclada a la ruta vigente.",
+        invariant: "La conversación no queda desincronizada: el estado que muestra la IA es el estado real del front.",
+        signals: ["front → ia", "stateChanged", "contexto actualizado"],
+        messages: [{ from: "front", to: "ia", label: "stateChanged", y: 648, kind: "state" }]
+      }
+    ];
+
+    const actorById = Object.fromEntries(actors.map((actor) => [actor.id, actor]));
+    const svg = document.getElementById("flow");
+    const lanes = document.getElementById("lanes");
+    const messagesLayer = document.getElementById("messages");
+    const packetsLayer = document.getElementById("packets");
+    const dots = document.getElementById("dots");
+    const stepCount = document.getElementById("step-count");
+    const stepTitle = document.getElementById("step-title");
+    const stepBody = document.getElementById("step-body");
+    const stepInvariant = document.getElementById("step-invariant");
+    const stepSignals = document.getElementById("step-signals");
+    const progress = document.getElementById("progress");
+    const playButton = document.getElementById("play");
+    const offlineButton = document.getElementById("offline");
+    const NS = "http://www.w3.org/2000/svg";
+
+    const packetById = new Map();
+    const actorElById = new Map();
+    let current = 0;
+    let playing = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let timer = null;
+    let animationIds = [];
+
+    function create(tag, attrs, parent) {
+      const node = document.createElementNS(NS, tag);
+      for (const [key, value] of Object.entries(attrs || {})) node.setAttribute(key, value);
+      if (parent) parent.append(node);
+      return node;
+    }
+
+    function renderActors() {
+      for (const actor of actors) {
+        const group = create("g", { class: "actor", "data-actor": actor.id, style: `--tint:${actor.tint}` }, lanes);
+        create("line", { class: "lifeline", x1: actor.x, y1: 112, x2: actor.x, y2: 672 }, group);
+        create("rect", { class: "actor-pill", x: actor.x - 72, y: 30, width: 144, height: 48, rx: 24 }, group);
+        create("rect", { class: "actor-bar", x: actor.x - 72, y: 30, width: 5, height: 48, rx: 2.5 }, group);
+        create("text", { class: "actor-label", x: actor.x - 54, y: 50 }, group).textContent = actor.label;
+        create("text", { class: "actor-role", x: actor.x - 54, y: 65 }, group).textContent = actor.role;
+        actorElById.set(actor.id, group);
+      }
+    }
+
+    function messagePath(message) {
+      const from = actorById[message.from];
+      const to = actorById[message.to];
+      if (message.from === message.to) {
+        return {
+          d: `M ${from.x} ${message.y} C ${from.x + 98} ${message.y}, ${from.x + 98} ${message.y + 42}, ${from.x} ${message.y + 42}`,
+          labelX: from.x + 112,
+          labelY: message.y + 29,
+          anchor: "start"
+        };
+      }
+      return {
+        d: `M ${from.x} ${message.y} L ${to.x} ${message.y}`,
+        labelX: (from.x + to.x) / 2,
+        labelY: message.y - 9,
+        anchor: "middle"
+      };
+    }
+
+    function renderMessages() {
+      steps.forEach((step, stepIndex) => {
+        step.messages.forEach((message, messageIndex) => {
+          const id = `m-${stepIndex}-${messageIndex}`;
+          const geometry = messagePath(message);
+          const path = create("path", {
+            class: `msg-path kind-${message.kind}`,
+            d: geometry.d,
+            "marker-end": `url(#arrow-${message.kind})`,
+            "data-message": id
+          }, messagesLayer);
+          path.style.setProperty("--msg", `var(--${message.kind === "data" ? "worker" : message.kind === "action" ? "action" : message.kind === "state" ? "front" : "ia"})`);
+          const label = create("text", {
+            class: "msg-label",
+            x: geometry.labelX,
+            y: geometry.labelY,
+            "text-anchor": geometry.anchor,
+            "data-message": id
+          }, messagesLayer);
+          label.textContent = message.label;
+          label.style.setProperty("--msg", `var(--${message.kind === "data" ? "worker" : message.kind === "action" ? "action" : message.kind === "state" ? "front" : "ia"})`);
+          const packet = create("circle", { class: "packet", r: 6, "data-message": id }, packetsLayer);
+          packet.style.setProperty("--msg", `var(--${message.kind === "data" ? "worker" : message.kind === "action" ? "action" : message.kind === "state" ? "front" : "ia"})`);
+          packetById.set(id, { path, packet });
+        });
+      });
+    }
+
+    function renderDots() {
+      steps.forEach((_, index) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "dot-btn";
+        button.textContent = String(index + 1);
+        button.setAttribute("aria-label", `Paso ${index + 1}`);
+        button.addEventListener("click", () => {
+          pause();
+          setStep(index, true);
+        });
+        dots.append(button);
+      });
+    }
+
+    function cancelAnimations() {
+      for (const id of animationIds) cancelAnimationFrame(id);
+      animationIds = [];
+      for (const { packet } of packetById.values()) packet.style.opacity = "0";
+    }
+
+    function animatePacket(path, packet, delay, duration) {
+      const length = path.getTotalLength();
+      const started = performance.now() + delay;
+      function frame(now) {
+        const t = Math.max(0, Math.min(1, (now - started) / duration));
+        const point = path.getPointAtLength(length * t);
+        packet.setAttribute("cx", point.x);
+        packet.setAttribute("cy", point.y);
+        packet.style.opacity = t > 0 && t < 1 ? "1" : t >= 1 ? "0" : "0";
+        if (t < 1) animationIds.push(requestAnimationFrame(frame));
+      }
+      packet.style.opacity = "1";
+      animationIds.push(requestAnimationFrame(frame));
+    }
+
+    function setStep(index, animate) {
+      current = (index + steps.length) % steps.length;
+      const step = steps[current];
+      const activeIds = new Set();
+      const activeActors = new Set();
+
+      cancelAnimations();
+      svg.classList.add("has-focus");
+
+      steps.forEach((candidate, candidateIndex) => {
+        candidate.messages.forEach((_, messageIndex) => {
+          const id = `m-${candidateIndex}-${messageIndex}`;
+          const { path, packet } = packetById.get(id);
+          const active = candidateIndex === current;
+          path.classList.toggle("active", active);
+          packet.style.opacity = "0";
+          if (active) activeIds.add(id);
+        });
+      });
+
+      for (const label of messagesLayer.querySelectorAll(".msg-label")) {
+        label.classList.toggle("active", activeIds.has(label.getAttribute("data-message")));
+      }
+
+      for (const actor of actors) actorElById.get(actor.id).classList.remove("active");
+      for (const message of step.messages) {
+        activeActors.add(message.from);
+        activeActors.add(message.to);
+      }
+      for (const actor of activeActors) actorElById.get(actor).classList.add("active");
+
+      stepCount.textContent = `Paso ${current + 1} de ${steps.length}`;
+      stepTitle.textContent = step.title;
+      stepBody.textContent = step.body;
+      stepInvariant.textContent = step.invariant;
+      stepSignals.replaceChildren(...step.signals.map((text) => {
+        const chip = document.createElement("span");
+        chip.className = "signal";
+        chip.textContent = text;
+        return chip;
+      }));
+      progress.style.setProperty("--progress", String((current + 1) / steps.length));
+
+      for (const button of dots.querySelectorAll(".dot-btn")) {
+        button.classList.toggle("on", Number(button.textContent) === current + 1);
+      }
+
+      if (animate) {
+        step.messages.forEach((_, messageIndex) => {
+          const id = `m-${current}-${messageIndex}`;
+          const { path, packet } = packetById.get(id);
+          animatePacket(path, packet, messageIndex * 260, 950);
+        });
+      }
+    }
+
+    function pause() {
+      playing = false;
+      playButton.textContent = "Seguir";
+      clearInterval(timer);
+      timer = null;
+    }
+
+    function play() {
+      playing = true;
+      playButton.textContent = "Pausa";
+      clearInterval(timer);
+      timer = setInterval(() => setStep(current + 1, true), 3600);
+    }
+
+    document.getElementById("next").addEventListener("click", () => {
+      pause();
+      setStep(current + 1, true);
+    });
+    document.getElementById("prev").addEventListener("click", () => {
+      pause();
+      setStep(current - 1, true);
+    });
+    playButton.addEventListener("click", () => {
+      if (playing) pause();
+      else play();
+    });
+    offlineButton.addEventListener("click", () => {
+      document.body.classList.toggle("offline");
+      offlineButton.textContent = document.body.classList.contains("offline") ? "Salir de sin red" : "Modo sin red";
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) pause();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowRight") {
+        pause();
+        setStep(current + 1, true);
+      }
+      if (event.key === "ArrowLeft") {
+        pause();
+        setStep(current - 1, true);
+      }
+      if (event.key === " ") {
+        event.preventDefault();
+        if (playing) pause();
+        else play();
+      }
+    });
+
+    renderActors();
+    renderMessages();
+    renderDots();
+    setStep(0, false);
+    if (playing) play();
+  </script>
+</body>
+</html>
