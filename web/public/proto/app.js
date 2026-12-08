@@ -52,9 +52,10 @@ function hideAppChrome() {
     const style = doc.createElement("style");
     style.id = "ux-m-hide";
     style.textContent = `
-      .hn-sheet, .hn-context, .hn-alarm, .hn-wx-stack, .hn-wx-bar,
+      #hn-ui, #hn-error, #hn-loading, .hn-update, .hn-alarm,
+      .hn-sheet, .hn-context, .hn-wx-stack, .hn-wx-bar,
       .hn-mob, .hn-scale-note, .hn-undo, .hn-fixband, .hn-measure,
-      .hn-point-actions, .hn-toast, #hn-loading { display: none !important; }
+      .hn-point-actions, .hn-toast { display: none !important; }
       body { background: #dbe9ec; }
     `;
     doc.head.append(style);
