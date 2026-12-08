@@ -510,6 +510,19 @@ h1 {
     max-height: 64px;
   }
 
+  body[data-variant="A"]:has(.panel.panel-collapsed) .hud {
+    right: 0;
+    bottom: calc(76px + env(safe-area-inset-bottom));
+    width: 124px;
+    min-height: 144px;
+    align-content: center;
+    justify-items: center;
+    gap: 6px;
+    padding: 14px 10px;
+    border-radius: 16px 0 0 16px;
+    text-align: center;
+  }
+
   body[data-variant="A"] .panel-collapsed .rail-open {
     writing-mode: initial;
     transform: none;
