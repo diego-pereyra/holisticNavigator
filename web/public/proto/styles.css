@@ -476,8 +476,33 @@ h1 {
     bottom: 0;
     top: auto;
     width: 100%;
-    max-height: 46vh;
+    max-height: 45vh;
     border-radius: 18px 18px 0 0;
+  }
+
+  body[data-variant="A"] .panel-head {
+    padding: 10px 14px 8px;
+  }
+
+  body[data-variant="A"] .title-row {
+    margin-top: 2px;
+  }
+
+  body[data-variant="A"] .metrics {
+    margin-top: 6px;
+  }
+
+  body[data-variant="A"] .metrics span {
+    min-height: 26px;
+    font-size: 11px;
+  }
+
+  body[data-variant="A"] .head-actions {
+    margin-top: 8px;
+  }
+
+  body[data-variant="A"] .head-actions .btn {
+    min-height: 42px;
   }
 
   body[data-variant="A"] .panel.panel-collapsed {
