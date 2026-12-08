@@ -16,6 +16,8 @@ const toast = document.getElementById("toast");
 const collapse = document.getElementById("collapse");
 const expand = document.getElementById("expand");
 const railOpen = document.getElementById("rail-open");
+const wpSelect = document.getElementById("wp-select");
+const wpCount = document.getElementById("wp-count");
 
 const WPS = {
   1: { distance: "0,0 nm", bearing: "salida" },
@@ -74,9 +76,8 @@ function setVariant(variant) {
 function selectWp(index) {
   selectedWp = index;
   const wp = WPS[index];
-  for (const button of document.querySelectorAll(".wp")) {
-    button.classList.toggle("on", Number(button.dataset.wp) === index);
-  }
+  wpSelect.value = String(index);
+  wpCount.textContent = `${index} de 8`;
   hudWp.textContent = `Costa ${index}`;
   hudDistance.textContent = wp.distance;
   hudBearing.textContent = wp.bearing;
@@ -125,9 +126,7 @@ for (const button of document.querySelectorAll("button[data-variant]")) {
   button.addEventListener("click", () => setVariant(button.dataset.variant));
 }
 
-for (const button of document.querySelectorAll(".wp")) {
-  button.addEventListener("click", () => selectWp(Number(button.dataset.wp)));
-}
+wpSelect.addEventListener("change", () => selectWp(Number(wpSelect.value)));
 
 document.getElementById("edit").addEventListener("click", startEdit);
 moveWp.addEventListener("click", moveSelected);

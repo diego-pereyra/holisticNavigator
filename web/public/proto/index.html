@@ -48,15 +48,21 @@
         </div>
       </div>
 
-      <div class="wp-strip" role="list" aria-label="Waypoints Costa">
-        <button type="button" class="wp" data-wp="1">Costa 1</button>
-        <button type="button" class="wp" data-wp="2">Costa 2</button>
-        <button type="button" class="wp on" data-wp="3">Costa 3</button>
-        <button type="button" class="wp" data-wp="4">Costa 4</button>
-        <button type="button" class="wp" data-wp="5">Costa 5</button>
-        <button type="button" class="wp" data-wp="6">Costa 6</button>
-        <button type="button" class="wp" data-wp="7">Costa 7</button>
-        <button type="button" class="wp" data-wp="8">Costa 8</button>
+      <div class="wp-picker">
+        <div class="wp-picker-head">
+          <label for="wp-select">Waypoint de la ruta</label>
+          <span id="wp-count">3 de 8</span>
+        </div>
+        <select id="wp-select" aria-label="Elegir waypoint de la ruta">
+          <option value="1">Costa 1 · salida</option>
+          <option value="2">Costa 2 · 18,6 nm</option>
+          <option value="3" selected>Costa 3 · 12,4 nm</option>
+          <option value="4">Costa 4 · 31,8 nm</option>
+          <option value="5">Costa 5 · 47,2 nm</option>
+          <option value="6">Costa 6 · 22,1 nm</option>
+          <option value="7">Costa 7 · 16,7 nm</option>
+          <option value="8">Costa 8 · 9,4 nm</option>
+        </select>
       </div>
 
       <section class="details">

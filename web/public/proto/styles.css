@@ -214,11 +214,11 @@ body[data-variant="B"] .panel-head {
   padding-bottom: 8px;
 }
 
-body[data-variant="B"] .wp-strip {
+body[data-variant="B"] .wp-picker {
   padding-bottom: 12px;
 }
 
-body[data-variant="B"] .panel-min .wp-strip,
+body[data-variant="B"] .panel-min .wp-picker,
 body[data-variant="B"] .panel-min .details,
 body[data-variant="B"] .panel-min .editbar {
   display: none;
@@ -312,30 +312,45 @@ h1 {
   color: var(--muted);
 }
 
-.wp-strip {
+.wp-picker {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: grid;
+  gap: 7px;
+  padding: 10px 16px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.wp-picker-head {
   display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding: 0 16px 14px;
-  scrollbar-width: thin;
-}
-
-.wp {
-  flex: 0 0 auto;
-  min-height: 44px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 0 13px;
-  background: #fff;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
   color: var(--muted);
-  font-size: 13px;
-  font-weight: 650;
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
-.wp.on {
-  border-color: var(--accent);
-  background: var(--accent-2);
-  color: #07525a;
+#wp-count {
+  color: var(--accent);
+}
+
+.wp-picker select {
+  width: 100%;
+  min-height: 46px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0 12px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 650;
+  cursor: pointer;
 }
 
 .details {
@@ -461,7 +476,7 @@ h1 {
     bottom: 0;
     top: auto;
     width: 100%;
-    max-height: 42vh;
+    max-height: 46vh;
     border-radius: 18px 18px 0 0;
   }
 

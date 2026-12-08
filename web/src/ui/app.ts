@@ -825,6 +825,10 @@ export function mountApp(map: MlMap, deps: AppDeps): AppHandle {
       }
       drawActive(ui);
       applyCatalogFilter(ui);
+      if (bootOpened && bootParams.route && ui.selected()?.code === bootParams.route) {
+        const g = selectedGeometry(ui, bootParams.route);
+        if (g) fitTo(ui, g.coords);
+      }
     },
     catalogFailed() {
       if (ui.catalog() === "ready") return;
