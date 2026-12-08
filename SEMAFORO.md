@@ -1,38 +1,51 @@
 ADELANTE
 
-TAREA ÚNICA: AI-FE.1 — contrato de interacción IA ↔ front y diagrama animado.
+TAREA ÚNICA: AI-FE.2 — Consola IA propia (demo) sobre el front base, sin Worker real.
 
-Contexto: el front base UX-M A ya está validado y no se toca. La IA va como capa separada,
-con su propio front, y se monta encima cuando el front base esté terminado. Esta tarea NO
-implementa el Worker ni la IA real: deja cerrado el contrato y el diagrama que el front de IA
-debe respetar. El Worker, el grounding y las credenciales van en tareas posteriores.
+Contexto: AI-FE.1 cerró el contrato y el diagrama animado. El front base UX-M A ya está
+validado y NO se toca. La IA va como capa separada, con su propio frente, montada encima del
+prototipo cuando el front base esté terminado. Esta tarea implementa la consola visual y el
+flujo de interacción con datos simulados. NO implementa Worker, claves, red real ni grounding:
+eso queda para AI-BE.1.
 
 Archivos:
-- `web/public/proto/ai-flow.html` (ya existe con cambios sin commitear: tomarlo como base y corregirlo).
-- `web/public/proto/index.html` (agregar un enlace discreto “Flujo IA” en el topbar).
+- Nuevo `web/public/proto/ai-console.html` (HTML/CSS/JS propio, sin framework ni dependencias).
+- `web/public/proto/index.html`: agregar enlace discreto “Consola IA” en el topbar.
+- No tocar `web/src/`, `AGENTS.md`, `docs/` ni `queue/`.
 
-El diagrama debe mostrar 12 pasos y estas reglas:
-1. La IA solo funciona con Internet. Sin red se apaga completa: no hay consulta, no hay respuesta,
-   no hay acciones de IA. El front base sigue funcionando.
-2. La IA recibe un `FrontContext` de solo lectura (ruta activa, variante, waypoint, posición,
-   mes, zoom y si la ruta es del libro o propia). No toca el DOM ni las señales del front.
-3. La IA puede crear una ruta nueva a partir de libro/catálogo + Internet. Ejemplo:
-   “en buena época quiero ir de San Martín a Punta Cana”.
-4. Antes de proponer, la IA pregunta el puerto de salida y el de llegada entre opciones concretas.
-5. La propuesta usa la época, la ruta conocida y suma waypoints de aproximación al puerto elegido.
-6. Nada se aplica solo: siempre hay preview y confirmación explícita.
-7. Cualquier cambio sobre una ruta de solo lectura (libro/catálogo) crea una ruta nueva; la
-   original nunca se modifica.
-8. La IA devuelve respuesta, citas/fuentes e intención tipada; el front valida y aplica.
-9. El Worker guarda la clave del modelo del lado servidor; la app no guarda conversaciones.
+La consola debe mostrar estos estados y reglas:
+1. Escritorio/tablet: panel lateral derecho de 380–420 px sobre el mapa/prototipo, sin
+   reemplazar la ficha. Celular: hoja casi completa sobre el front, con cierre claro; al
+   cerrar se vuelve al estado anterior. Abrir/cerrar con botón y `Esc`.
+2. En línea vs sin conexión: sin Internet la IA se apaga completa; no hay respuestas
+   guardadas, no hay consulta, no hay acciones de IA. El front base sigue operativo.
+3. Sin ruta seleccionada: contexto `Sin ruta · posición/mes`; permite pedir un viaje
+   origen → destino sin exigir una ruta previa.
+4. Flujo de ejemplo hasta preview: “El Pireo → Catania para Reyes (5/1 antes de 21:00)”.
+   La IA pregunta puertos si faltan, pregunta el momento de salida (ya, fecha exacta o
+   ventana) y, si el pedido es “llegar antes de”, razona hacia atrás. El margen lo decide
+   la IA. La polar del barco se toma del contexto; no se pregunta velocidad si está cargada.
+5. La recomendación es de la IA; el motor de ruteo es una herramienta auditable. La consola
+   muestra escenarios, ETA, margen y fuentes separadas (`Libro`, `Catálogo`, `Internet`).
+   Al ser demo, los números van rotulados “demo” y no se presentan como pronóstico real.
+6. Preview de ruta nueva: puertos, ventana de salida, llegada estimada, waypoints de
+   aproximación y fuentes. Botones `Crear ruta nueva` / `Cancelar`. Nada se aplica solo;
+   la ruta original de solo lectura queda intacta. Al confirmar, mostrar “Ruta nueva creada
+   (demo)” y que la original no cambió.
+7. Si falta polar o fecha: estado de pregunta, sin preview.
+8. No guardar conversaciones; dejar una nota visible.
+
+UI: español rioplatense, estética náutica oscura, targets ≥ 44 px, sin emojis, sin siglas
+internas. Verificar 1440×1000 y 390×844.
 
 Criterio de aceptación:
 - `bash scripts/build-web.sh` OK.
-- `ai-flow.html` abre en 1440×1000 y 390×844, sin errores de consola.
-- Se ven los 12 pasos, autoplay, anterior/siguiente y modo sin red con la IA apagada.
-- El enlace “Flujo IA” funciona desde `proto/index.html`.
+- `cd web && npm test` 262/262.
+- Playwright: sin errores de consola; abrir/cerrar; modo sin red con IA apagada; flujo sin
+  ruta hasta preview del ejemplo; confirmar crea la ruta demo y aclara que la original no cambió.
+- Enlace “Consola IA” funciona desde `proto/index.html`.
 
-Commit: `AI-FE.1: contrato de interacción IA-front`.
+Commit: `AI-FE.2: consola IA sobre el front`.
 
 Al terminar: `npm test` en `web/`, build, commit, `git push origin main` y escribir
 `Status:done` como última línea de este archivo.

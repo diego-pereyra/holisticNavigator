@@ -1,0 +1,1079 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Consola IA · capa sobre el prototipo</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --ocean: #07111d;
+      --ocean-2: #0a1826;
+      --panel: #0c1927;
+      --panel-2: #102235;
+      --line: #22384e;
+      --line-soft: #1b2f43;
+      --ink: #eaf3f4;
+      --muted: #93a9b8;
+      --ia: #4fc3f7;
+      --worker: #00e676;
+      --front: #80cbc4;
+      --libro: #b388ff;
+      --catalogo: #80cbc4;
+      --internet: #ff8f00;
+      --action: #ffcc80;
+      --alarm: #ff1744;
+      --shadow: 0 24px 80px rgba(0, 0, 0, 0.46);
+    }
+
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      background:
+        radial-gradient(circle at 12% 0%, rgba(79, 195, 247, 0.10), transparent 32rem),
+        radial-gradient(circle at 94% 98%, rgba(179, 136, 255, 0.10), transparent 30rem),
+        var(--ocean);
+      color: var(--ink);
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      overflow: hidden;
+    }
+    button { font: inherit; }
+
+    /* ---------- Fondo: prototipo simulado (mapa + ficha) ---------- */
+    .front { position: fixed; inset: 0; }
+    .map-art {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%;
+      display: block;
+    }
+    .map-art .new-route { opacity: 0; transition: opacity 0.5s ease; }
+    body.route-created .map-art .new-route { opacity: 1; }
+
+    .page-top {
+      position: fixed;
+      z-index: 30;
+      top: max(12px, env(safe-area-inset-top));
+      left: 12px;
+      right: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand, .page-links a {
+      background: rgba(10, 21, 33, 0.86);
+      border: 1px solid var(--line);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+      backdrop-filter: blur(12px);
+    }
+    .brand {
+      display: flex; flex-direction: column;
+      padding: 8px 12px; border-radius: 12px; line-height: 1.15;
+    }
+    .brand strong { font-size: 12.5px; letter-spacing: 0.06em; }
+    .brand span { font-size: 10.5px; color: var(--muted); }
+    .page-links { display: flex; gap: 8px; margin-left: auto; }
+    .page-links a {
+      display: inline-flex; align-items: center;
+      min-height: 44px; padding: 0 14px;
+      border-radius: 12px; color: var(--ink);
+      text-decoration: none; font-weight: 650; font-size: 13px;
+    }
+    .page-links a:hover { border-color: var(--ia); }
+
+    .mock-ficha {
+      position: fixed;
+      z-index: 15;
+      left: 16px;
+      top: 84px;
+      width: min(340px, calc(100vw - 32px));
+      display: flex; flex-direction: column; gap: 12px;
+      padding: 16px;
+      border-radius: 18px;
+      border: 1px solid var(--line);
+      background: linear-gradient(180deg, rgba(16, 34, 53, 0.94), rgba(8, 18, 30, 0.96));
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(10px);
+    }
+    .mock-ficha .eyebrow {
+      font-size: 10.5px; font-weight: 800; letter-spacing: 0.12em;
+      text-transform: uppercase; color: var(--front);
+    }
+    .mock-ficha h2 { margin: 4px 0 0; font-size: 20px; line-height: 1.1; }
+    .mock-ficha .sub { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+    .ficha-sep { height: 1px; background: var(--line-soft); }
+    .ficha-label {
+      font-size: 10.5px; font-weight: 800; letter-spacing: 0.1em;
+      text-transform: uppercase; color: var(--muted);
+    }
+    .readonly-ref {
+      display: flex; flex-direction: column; gap: 5px;
+      border: 1px solid var(--line-soft); border-radius: 12px;
+      padding: 10px 11px; background: rgba(255, 255, 255, 0.02);
+      font-size: 12.5px; color: #cbdbe1;
+    }
+    .readonly-ref .lock { color: var(--front); font-weight: 800; font-size: 11px; }
+    .own-routes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+    .own-routes li {
+      border: 1px solid var(--line-soft); border-radius: 10px;
+      padding: 9px 11px; font-size: 12.5px; background: rgba(255, 255, 255, 0.02);
+    }
+    .own-routes li.empty { color: var(--muted); font-style: normal; }
+    .own-routes li.new { border-color: rgba(79, 195, 247, 0.5); background: rgba(79, 195, 247, 0.08); color: #d6f1fb; }
+    .ficha-note { margin: 0; color: var(--worker); font-size: 11.5px; font-weight: 650; }
+
+    .launcher {
+      position: fixed;
+      z-index: 20;
+      right: 18px;
+      bottom: calc(18px + env(safe-area-inset-bottom));
+      display: none;
+      align-items: center; gap: 9px;
+      min-height: 52px; padding: 0 20px;
+      border: 1px solid var(--ia); border-radius: 999px;
+      background: var(--ia); color: #06121d;
+      font-weight: 800; font-size: 14px; cursor: pointer;
+      box-shadow: 0 14px 40px rgba(79, 195, 247, 0.32);
+    }
+    .launcher::before {
+      content: ""; width: 9px; height: 9px; border-radius: 50%;
+      background: #06121d;
+    }
+    body.console-closed .launcher { display: inline-flex; }
+    body.console-closed .mock-ficha { display: flex; }
+
+    /* ---------- Consola ---------- */
+    .console {
+      position: fixed;
+      z-index: 25;
+      top: 84px;
+      right: 16px;
+      bottom: calc(16px + env(safe-area-inset-bottom));
+      width: clamp(380px, 29vw, 420px);
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      background: linear-gradient(180deg, rgba(13, 27, 42, 0.98), rgba(7, 16, 27, 0.99));
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      transition: transform 0.28s ease, opacity 0.28s ease;
+    }
+    .console.is-closed {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateX(28px);
+    }
+
+    .console-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 15px 15px 12px;
+      border-bottom: 1px solid var(--line-soft);
+      background: linear-gradient(180deg, rgba(79, 195, 247, 0.07), transparent);
+    }
+    .console-head .eyebrow {
+      margin: 0 0 3px; color: var(--ia);
+      font-size: 10.5px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase;
+    }
+    .console-head h1 { margin: 0; font-size: 21px; letter-spacing: -0.02em; line-height: 1.05; }
+    .head-actions { display: flex; align-items: center; gap: 7px; flex: 0 0 auto; }
+    .net-btn {
+      min-height: 44px; padding: 0 12px;
+      border: 1px solid var(--line); border-radius: 11px;
+      background: var(--panel); color: var(--ink);
+      font-weight: 700; font-size: 12px; cursor: pointer;
+    }
+    .net-btn:hover { border-color: var(--ia); }
+    body.offline .net-btn { border-color: rgba(255, 23, 68, 0.55); color: #ffccd5; }
+    .close-btn {
+      width: 44px; height: 44px;
+      display: grid; place-items: center;
+      border: 1px solid var(--line); border-radius: 11px;
+      background: var(--panel); color: var(--ink);
+      font-size: 22px; line-height: 1; cursor: pointer;
+    }
+    .close-btn:hover { border-color: var(--ia); }
+
+    .console-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+    .context-bar {
+      display: flex; flex-direction: column; gap: 7px;
+      padding: 10px 15px;
+      border-bottom: 1px solid var(--line-soft);
+      background: rgba(255, 255, 255, 0.015);
+    }
+    .ctx-chip {
+      display: inline-flex; align-items: center; gap: 8px;
+      align-self: flex-start;
+      min-height: 30px; padding: 4px 11px;
+      border: 1px solid rgba(79, 195, 247, 0.28); border-radius: 999px;
+      background: rgba(79, 195, 247, 0.08); color: #c8e9f5;
+      font-size: 11.5px; font-weight: 700;
+    }
+    .ctx-chip::before {
+      content: ""; width: 8px; height: 8px; border-radius: 50%;
+      background: var(--ia); box-shadow: 0 0 0 4px rgba(79, 195, 247, 0.12);
+    }
+    body.offline .ctx-chip { border-color: rgba(255, 23, 68, 0.35); color: #ffccd5; }
+    body.offline .ctx-chip::before { background: var(--alarm); box-shadow: 0 0 0 4px rgba(255, 23, 68, 0.14); }
+    .ctx-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+    .ctx-toggle {
+      display: inline-flex; align-items: center; gap: 8px;
+      min-height: 34px; padding: 0 4px;
+      color: var(--muted); font-size: 11.5px; font-weight: 650; cursor: pointer;
+    }
+    .ctx-toggle input { width: 18px; height: 18px; accent-color: var(--ia); cursor: pointer; }
+    .ctx-speed { color: var(--front); font-weight: 700; font-size: 11.5px; }
+
+    .chat {
+      flex: 1; min-height: 0;
+      overflow-y: auto; overscroll-behavior: contain;
+      display: flex; flex-direction: column; gap: 13px;
+      padding: 14px 15px;
+      scroll-behavior: smooth;
+    }
+    .msg { display: flex; gap: 9px; align-items: flex-start; }
+    .msg.user { flex-direction: row-reverse; }
+    .avatar {
+      flex: 0 0 auto; width: 30px; height: 30px; border-radius: 50%;
+      display: grid; place-items: center;
+      background: radial-gradient(circle at 30% 30%, rgba(79, 195, 247, 0.35), rgba(79, 195, 247, 0.06));
+      border: 1px solid rgba(79, 195, 247, 0.5);
+      color: #bfe9f8; font-size: 10px; font-weight: 800; letter-spacing: 0.04em;
+    }
+    .bubble {
+      max-width: 88%;
+      border-radius: 14px; padding: 11px 13px;
+      font-size: 13.5px; line-height: 1.5;
+    }
+    .msg.ai .bubble { background: var(--panel-2); border: 1px solid var(--line-soft); color: #dbe9ee; border-top-left-radius: 5px; }
+    .msg.user .bubble { background: #14384d; border: 1px solid rgba(79, 195, 247, 0.32); color: #eaf6fb; border-top-right-radius: 5px; }
+    .bubble p { margin: 0 0 8px; }
+    .bubble p:last-child { margin-bottom: 0; }
+    .bubble .note { color: var(--muted); font-size: 11.5px; }
+
+    .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .pill {
+      min-height: 44px; padding: 0 14px;
+      border: 1px solid var(--line); border-radius: 12px;
+      background: #0b1b2a; color: #dbe9ee;
+      font-weight: 700; font-size: 12.5px; cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .pill:hover { border-color: var(--ia); }
+    .pill.primary { border-color: var(--ia); background: var(--ia); color: #06121d; }
+    .pill:disabled { opacity: 0.45; cursor: default; }
+
+    .demo-chip {
+      display: inline-flex; align-items: center;
+      min-height: 20px; padding: 0 7px;
+      border-radius: 999px; border: 1px solid rgba(255, 204, 128, 0.4);
+      background: rgba(255, 204, 128, 0.12); color: var(--action);
+      font-size: 9.5px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase;
+    }
+
+    .scenarios { display: grid; gap: 9px; margin-top: 11px; }
+    .scenario {
+      border: 1px solid var(--line-soft); border-radius: 12px;
+      padding: 10px 11px; background: rgba(255, 255, 255, 0.022);
+    }
+    .scenario.best {
+      border-color: rgba(79, 195, 247, 0.5);
+      background: rgba(79, 195, 247, 0.07);
+      box-shadow: inset 0 0 0 1px rgba(79, 195, 247, 0.1);
+    }
+    .scenario-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .scenario .tag { font-size: 10.5px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+    .scenario.best .tag { color: var(--ia); }
+    .scenario h3 { margin: 5px 0 7px; font-size: 13.5px; line-height: 1.2; }
+    .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
+    .stat b { display: block; color: var(--muted); font-size: 9.5px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; }
+    .stat span { font-size: 12px; font-weight: 650; }
+
+    .src-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
+    .src {
+      display: inline-flex; align-items: center; gap: 5px;
+      min-height: 22px; padding: 0 8px;
+      border: 1px solid var(--line-soft); border-radius: 999px;
+      background: rgba(255, 255, 255, 0.02); color: #c4d6de;
+      font-size: 10px; font-weight: 700;
+    }
+    .src::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .src.libro { color: var(--libro); }
+    .src.catalogo { color: var(--catalogo); }
+    .src.internet { color: var(--internet); }
+
+    .preview {
+      margin-top: 11px;
+      border: 1px solid rgba(79, 195, 247, 0.45);
+      border-radius: 14px;
+      overflow: hidden;
+      background: rgba(79, 195, 247, 0.05);
+    }
+    .preview-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 9px 12px;
+      background: rgba(79, 195, 247, 0.14);
+      font-size: 12px; font-weight: 800;
+    }
+    .preview-body { padding: 11px 12px; display: grid; gap: 10px; }
+    .kv { display: grid; grid-template-columns: 116px 1fr; gap: 8px; font-size: 12.5px; }
+    .kv dt { color: var(--muted); }
+    .kv dd { margin: 0; font-weight: 650; }
+    .wp-list { display: flex; flex-wrap: wrap; gap: 6px; }
+    .wp {
+      min-height: 24px; display: inline-flex; align-items: center;
+      padding: 0 9px; border-radius: 999px;
+      border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03);
+      font-size: 11px; font-weight: 650;
+    }
+    .wp::before { content: "◇"; margin-right: 5px; color: var(--front); }
+    .sources { display: grid; gap: 5px; }
+    .source { display: flex; align-items: baseline; gap: 7px; font-size: 11.5px; color: #c4d6de; }
+    .source .d { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; transform: translateY(1px); }
+    .source.libro .d { background: var(--libro); }
+    .source.catalogo .d { background: var(--catalogo); }
+    .source.internet .d { background: var(--internet); }
+    .source b { color: var(--ink); font-weight: 750; }
+    .preview-foot { display: flex; gap: 8px; padding: 0 12px 12px; }
+    .preview-foot .pill { flex: 1; justify-content: center; }
+
+    .success {
+      margin-top: 10px;
+      border: 1px solid rgba(0, 230, 118, 0.45);
+      border-radius: 12px;
+      padding: 11px 12px;
+      background: rgba(0, 230, 118, 0.08);
+      color: #d6ffe6;
+      font-size: 12.5px; line-height: 1.5;
+    }
+    .success strong { display: block; color: var(--worker); font-size: 14px; margin-bottom: 3px; }
+
+    .composer {
+      display: flex; gap: 8px; align-items: flex-end;
+      padding: 11px 15px;
+      border-top: 1px solid var(--line-soft);
+      background: rgba(255, 255, 255, 0.012);
+    }
+    .composer input {
+      flex: 1; min-height: 46px;
+      border: 1px solid var(--line); border-radius: 12px;
+      padding: 0 13px;
+      background: #091724; color: var(--ink);
+      font: inherit; font-size: 14px;
+    }
+    .composer input::placeholder { color: #6d8393; }
+    .composer input:focus { outline: 2px solid rgba(79, 195, 247, 0.45); outline-offset: 1px; }
+    .send-btn {
+      min-height: 46px; padding: 0 16px;
+      border: 1px solid var(--ia); border-radius: 12px;
+      background: var(--ia); color: #06121d;
+      font-weight: 800; font-size: 13px; cursor: pointer;
+    }
+    .send-btn:disabled { opacity: 0.5; cursor: default; }
+
+    .console-foot {
+      padding: 9px 15px calc(9px + env(safe-area-inset-bottom));
+      border-top: 1px solid var(--line-soft);
+      color: var(--muted); font-size: 10.5px; line-height: 1.4;
+    }
+
+    .offline-overlay {
+      position: absolute; inset: 0; z-index: 6;
+      display: none;
+      align-items: center; justify-content: center;
+      padding: 18px;
+      background: rgba(7, 17, 29, 0.9);
+      backdrop-filter: blur(4px);
+      text-align: center;
+    }
+    body.offline .offline-overlay { display: flex; }
+    .offline-card { max-width: 340px; }
+    .offline-card .off-icon {
+      width: 52px; height: 52px; margin: 0 auto 12px;
+      display: grid; place-items: center;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 23, 68, 0.5);
+      background: rgba(255, 23, 68, 0.12);
+      color: #ffb3c0; font-size: 24px; font-weight: 800;
+    }
+    .offline-card strong { display: block; margin-bottom: 8px; color: #ffb3c0; font-size: 18px; line-height: 1.2; }
+    .offline-card p { margin: 0 0 8px; color: #c7d8df; font-size: 12.5px; line-height: 1.5; }
+    .offline-card .hint { color: var(--muted); font-size: 11.5px; }
+
+    @media (max-width: 719px) {
+      .page-links { width: 100%; margin-left: 0; }
+      .page-links a { flex: 1; justify-content: center; }
+      .mock-ficha {
+        left: 8px; right: 8px; top: 128px; width: auto;
+        opacity: 0.9;
+      }
+      .console {
+        top: 124px; left: 8px; right: 8px;
+        bottom: calc(8px + env(safe-area-inset-bottom));
+        width: auto;
+        border-radius: 20px;
+      }
+      .console.is-closed { transform: translateY(100%); }
+      .launcher { left: 16px; right: 16px; justify-content: center; }
+    }
+
+    @media (max-width: 420px) {
+      .mock-ficha { display: none; }
+      .console { top: 116px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Fondo: prototipo simulado (mapa + ficha de solo lectura). -->
+  <div class="front" aria-hidden="true">
+    <svg class="map-art" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <linearGradient id="sea" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#081523"></stop>
+          <stop offset="0.55" stop-color="#0a1a2a"></stop>
+          <stop offset="1" stop-color="#061019"></stop>
+        </linearGradient>
+        <linearGradient id="newGrad" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="#4fc3f7"></stop>
+          <stop offset="1" stop-color="#00e676"></stop>
+        </linearGradient>
+      </defs>
+      <rect width="1600" height="1000" fill="url(#sea)"></rect>
+      <g stroke="rgba(79,195,247,0.06)" stroke-width="1">
+        <path d="M0 100H1600M0 200H1600M0 300H1600M0 400H1600M0 500H1600M0 600H1600M0 700H1600M0 800H1600M0 900H1600"></path>
+        <path d="M100 0V1000M200 0V1000M300 0V1000M400 0V1000M500 0V1000M600 0V1000M700 0V1000M800 0V1000M900 0V1000M1000 0V1000M1100 0V1000M1200 0V1000M1300 0V1000M1400 0V1000M1500 0V1000"></path>
+      </g>
+      <!-- masas de tierra decorativas -->
+      <path d="M120 260 C 230 210, 360 220, 430 300 C 500 380, 470 470, 360 520 C 250 570, 150 520, 110 420 Z" fill="#0f2233" stroke="#263d52" stroke-width="1.5"></path>
+      <path d="M980 120 C 1120 70, 1300 110, 1400 220 C 1480 310, 1440 410, 1300 430 C 1180 450, 1080 380, 1030 300 Z" fill="#102434" stroke="#263d52" stroke-width="1.5"></path>
+      <path d="M560 600 C 700 540, 880 580, 960 680 C 1030 770, 960 880, 800 900 C 660 920, 560 840, 540 740 Z" fill="#0f2233" stroke="#263d52" stroke-width="1.5"></path>
+      <!-- ruta de referencia (solo lectura), tenue -->
+      <path d="M1180 360 C 980 470, 820 470, 610 560" fill="none" stroke="#2b465e" stroke-width="2" stroke-dasharray="8 9"></path>
+      <text x="1196" y="352" fill="#7f97a8" font-family="system-ui, sans-serif" font-size="20" font-weight="700">El Pireo</text>
+      <text x="470" y="596" fill="#7f97a8" font-family="system-ui, sans-serif" font-size="20" font-weight="700">Catania</text>
+      <!-- ruta nueva propuesta (aparece al confirmar) -->
+      <g class="new-route">
+        <path d="M1180 360 C 905 300, 770 430, 610 560" fill="none" stroke="url(#newGrad)" stroke-width="4" stroke-linecap="round"></path>
+        <circle cx="1180" cy="360" r="8" fill="#4fc3f7"></circle>
+        <circle cx="905" cy="352" r="6" fill="#80cbc4"></circle>
+        <circle cx="770" cy="432" r="6" fill="#80cbc4"></circle>
+        <circle cx="610" cy="560" r="8" fill="#00e676"></circle>
+      </g>
+    </svg>
+
+    <header class="page-top">
+      <div class="brand">
+        <strong>UX-M · Consola IA</strong>
+        <span>capa sobre el prototipo · datos simulados</span>
+      </div>
+      <nav class="page-links" aria-label="Enlaces del prototipo">
+        <a href="index.html">Volver al prototipo</a>
+        <a href="ai-flow.html">Flujo IA</a>
+      </nav>
+    </header>
+
+    <aside class="mock-ficha" aria-label="Ficha del prototipo (fondo)">
+      <div>
+        <div class="eyebrow">Ficha · prototipo</div>
+        <h2>Sin ruta seleccionada</h2>
+        <p class="sub">Posición 37.9°N 23.7°E · diciembre · el mapa y la ficha siguen operativos.</p>
+      </div>
+      <div class="ficha-sep"></div>
+      <div>
+        <div class="ficha-label">Referencia del libro</div>
+        <div class="readonly-ref" style="margin-top:6px">
+          <span class="lock">Solo lectura · MED-12</span>
+          <span>El Pireo → Catania · tramo base del Mediterráneo</span>
+        </div>
+      </div>
+      <div class="ficha-sep"></div>
+      <div>
+        <div class="ficha-label">Rutas propias</div>
+        <ul class="own-routes" id="own-routes" style="margin-top:6px">
+          <li class="empty">Todavía no hay rutas propias.</li>
+        </ul>
+        <p class="ficha-note" id="ficha-note" hidden>La ruta original del libro (MED-12) no cambió.</p>
+      </div>
+    </aside>
+
+    <button class="launcher" id="launcher" type="button">Abrir consola IA</button>
+  </div>
+
+  <!-- Consola IA -->
+  <section class="console" id="console" role="dialog" aria-modal="false" aria-labelledby="console-title">
+    <header class="console-head">
+      <div>
+        <p class="eyebrow">Capa IA · demo</p>
+        <h1 id="console-title">Consola IA</h1>
+      </div>
+      <div class="head-actions">
+        <button class="net-btn" id="net-toggle" type="button">Simular sin red</button>
+        <button class="close-btn" id="close-console" type="button" aria-label="Cerrar consola">×</button>
+      </div>
+    </header>
+
+    <div class="console-body">
+      <div class="context-bar">
+        <div class="ctx-row">
+          <span class="ctx-chip" id="ctx-chip">Sin ruta · posición 37.9°N 23.7°E · mes: diciembre</span>
+          <span class="demo-chip">demo</span>
+        </div>
+        <div class="ctx-row">
+          <label class="ctx-toggle" for="polar-toggle">
+            <input type="checkbox" id="polar-toggle" checked>
+            Polar del barco cargada
+          </label>
+          <span class="ctx-speed" id="ctx-speed">6,5 kn al través · no se pregunta la velocidad</span>
+        </div>
+      </div>
+
+      <div class="chat" id="chat" aria-live="polite" aria-label="Conversación con la IA"></div>
+
+      <div class="composer">
+        <input id="composer-input" type="text" autocomplete="off" placeholder="Pedí un viaje: origen → destino" aria-label="Mensaje para la IA">
+        <button class="send-btn" id="send-btn" type="button">Enviar</button>
+      </div>
+
+      <div class="offline-overlay" role="alert">
+        <div class="offline-card">
+          <div class="off-icon">×</div>
+          <strong>Sin conexión: la IA está apagada</strong>
+          <p>No hay respuestas guardadas, no se puede consultar y no hay acciones de IA.</p>
+          <p>El front base sigue operativo: mapa, ficha, rutas y navegación local.</p>
+          <p class="hint">Volvé a conectar para usar la consola.</p>
+        </div>
+      </div>
+    </div>
+
+    <footer class="console-foot">
+      Esta demo no guarda la conversación: al cerrar la consola se descarta. Los números son de ejemplo, no un pronóstico real.
+    </footer>
+  </section>
+
+  <script>
+    (function () {
+      "use strict";
+
+      var body = document.body;
+      var consoleEl = document.getElementById("console");
+      var chat = document.getElementById("chat");
+      var launcher = document.getElementById("launcher");
+      var closeBtn = document.getElementById("close-console");
+      var netBtn = document.getElementById("net-toggle");
+      var composer = document.getElementById("composer-input");
+      var sendBtn = document.getElementById("send-btn");
+      var polarToggle = document.getElementById("polar-toggle");
+      var ctxChip = document.getElementById("ctx-chip");
+      var ctxSpeed = document.getElementById("ctx-speed");
+      var ownRoutes = document.getElementById("own-routes");
+      var fichaNote = document.getElementById("ficha-note");
+
+      var state = {
+        offline: false,
+        polarLoaded: true,
+        phase: "idle",
+        departWindow: "29/12 · 06:00 → 30/12 · 12:00",
+        routeCreated: false
+      };
+
+      var exampleText = "El Pireo → Catania para Reyes (llegar antes del 5/1 a las 21:00).";
+
+      /* ---------- helpers de DOM ---------- */
+      function h(tag, props) {
+        var node = document.createElement(tag);
+        if (props) {
+          Object.keys(props).forEach(function (key) {
+            var value = props[key];
+            if (value == null) return;
+            if (key === "class") node.className = value;
+            else if (key === "text") node.textContent = value;
+            else node.setAttribute(key, value);
+          });
+        }
+        for (var i = 2; i < arguments.length; i++) {
+          var child = arguments[i];
+          if (child == null) continue;
+          node.append(typeof child === "string" ? document.createTextNode(child) : child);
+        }
+        return node;
+      }
+
+      function pill(label, act, value, variant) {
+        var btn = h("button", { class: "pill" + (variant ? " " + variant : ""), type: "button", "data-act": act, text: label });
+        if (value != null) btn.setAttribute("data-value", value);
+        return btn;
+      }
+
+      function scrollChat() {
+        chat.scrollTop = chat.scrollHeight;
+      }
+
+      function addUser(text) {
+        var row = h("div", { class: "msg user" });
+        row.append(h("div", { class: "bubble", text: text }));
+        chat.append(row);
+        scrollChat();
+      }
+
+      function addAi(props, children) {
+        var row = h("div", { class: "msg ai" });
+        var avatar = h("span", { class: "avatar", "aria-hidden": "true", text: "IA" });
+        var bubble = h("div", { class: "bubble" });
+        (children || []).forEach(function (child) {
+          if (child != null) bubble.append(child);
+        });
+        row.append(avatar, bubble);
+        chat.append(row);
+        scrollChat();
+        return bubble;
+      }
+
+      function paragraph(text, cls) {
+        return h("p", cls ? { class: cls, text: text } : { text: text });
+      }
+
+      function pills() {
+        var wrap = h("div", { class: "pills" });
+        for (var i = 0; i < arguments.length; i++) {
+          if (arguments[i]) wrap.append(arguments[i]);
+        }
+        return wrap;
+      }
+
+      /* ---------- datos de la demo ---------- */
+      var scenarios = [
+        {
+          tag: "Recomendada", best: true, title: "Al sur del Peloponeso",
+          distance: "612 mn", speed: "6,8 kn", depart: "29/12 · 06:00",
+          eta: "2/1 · 15:30", margin: "3 d 5 h", risk: "Riesgo moderado",
+          sources: { libro: "MED-12 · tramo 3", catalogo: "waypoints del Jónico", internet: "avisos y época (simulado)" }
+        },
+        {
+          tag: "Más rápida", best: false, title: "Cruce por el estrecho de Mesina",
+          distance: "598 mn", speed: "7,1 kn", depart: "30/12 · 04:00",
+          eta: "2/1 · 22:10", margin: "2 d 22 h", risk: "Más expuesta al viento",
+          sources: { libro: "MED-12 · variante 2", catalogo: "waypoints de Mesina", internet: "viento y mar (simulado)" }
+        },
+        {
+          tag: "Más resguardada", best: false, title: "Borde costero del Jónico",
+          distance: "655 mn", speed: "6,4 kn", depart: "29/12 · 12:00",
+          eta: "3/1 · 18:40", margin: "2 d 2 h", risk: "Más horas de motor",
+          sources: { libro: "MED-12 · tramo 2", catalogo: "fondeaderos del Jónico", internet: "avisos costeros (simulado)" }
+        }
+      ];
+
+      function sourceChips(s) {
+        var wrap = h("div", { class: "src-chips" });
+        wrap.append(
+          h("span", { class: "src libro", text: "Libro · " + s.libro }),
+          h("span", { class: "src catalogo", text: "Catálogo · " + s.catalogo }),
+          h("span", { class: "src internet", text: "Internet · " + s.internet })
+        );
+        return wrap;
+      }
+
+      function scenarioCard(s) {
+        var card = h("article", { class: "scenario" + (s.best ? " best" : "") });
+        var head = h("div", { class: "scenario-head" });
+        head.append(h("span", { class: "tag", text: s.tag }), h("span", { class: "demo-chip", text: "demo" }));
+        var stats = h("div", { class: "stats" });
+        [
+          ["Distancia", s.distance], ["Velocidad media", s.speed],
+          ["Salida", s.depart], ["Llegada estimada", s.eta],
+          ["Margen", s.margin], ["Nota", s.risk]
+        ].forEach(function (pair) {
+          stats.append(h("div", { class: "stat" }, h("b", { text: pair[0] }), h("span", { text: pair[1] })));
+        });
+        card.append(head, h("h3", { text: s.title }), stats, sourceChips(s.sources));
+        return card;
+      }
+
+      /* ---------- flujo conversacional ---------- */
+      function resetConversation() {
+        chat.replaceChildren();
+        state.phase = "idle";
+        state.routeCreated = false;
+        state.departWindow = "29/12 · 06:00 → 30/12 · 12:00";
+        body.classList.remove("route-created");
+        ownRoutes.replaceChildren(h("li", { class: "empty", text: "Todavía no hay rutas propias." }));
+        fichaNote.hidden = true;
+
+        addAi(null, [
+          paragraph("Hola. Preparo rutas nuevas a pedido. Tomo la polar del barco del contexto y uso el libro, el catálogo e Internet como fuentes. El motor de ruteo es una herramienta auditable; la recomendación es mía."),
+          paragraph("Demo con datos simulados: los números son de ejemplo, no un pronóstico real.", "note"),
+          pills(
+            pill("Probar el ejemplo", "example", null, "primary"),
+            pill("No sé bien los puertos", "ports")
+          )
+        ]);
+      }
+
+      function askTiming() {
+        state.phase = "ask-timing";
+        addAi(null, [
+          paragraph("Pediste llegar antes del 5/1 a las 21:00, así que razono hacia atrás desde la llegada. El margen lo decido yo según la polar y el motor de ruteo."),
+          paragraph("No te pregunto la velocidad: la polar del barco ya está cargada en el contexto."),
+          paragraph("¿Cuándo querés salir?"),
+          pills(
+            pill("Salir ya", "timing", "ya"),
+            pill("Fecha exacta", "timing", "exacta"),
+            pill("Ventana de días", "timing", "ventana")
+          )
+        ]);
+      }
+
+      function startExample() {
+        addUser(exampleText);
+        askTiming();
+      }
+
+      function startPortsQuestion() {
+        state.phase = "ask-ports";
+        addAi(null, [
+          paragraph("Sin ruta seleccionada también puedo planear desde cero. ¿Desde qué puerto salís y a cuál querés llegar?"),
+          pills(
+            pill("El Pireo → Catania", "port-pair", null, "primary"),
+            pill("Otro par de puertos", "ports-other")
+          )
+        ]);
+      }
+
+      function askExactDate() {
+        addAi(null, [
+          paragraph("¿Qué fecha y hora de salida preferís? Con cualquiera llegás antes del 5/1 a las 21:00."),
+          pills(
+            pill("29/12 · 06:00", "date", "29/12 · 06:00"),
+            pill("30/12 · 04:00", "date", "30/12 · 04:00"),
+            pill("2/1 · 08:00", "date", "2/1 · 08:00")
+          )
+        ]);
+      }
+
+      function askWindow() {
+        addAi(null, [
+          paragraph("¿Qué ventana de salida preferís? Las dos entran en el plazo."),
+          pills(
+            pill("29–31/12", "window", "29–31/12"),
+            pill("30/12–1/1", "window", "30/12–1/1")
+          )
+        ]);
+      }
+
+      function askPolar() {
+        state.phase = "ask-polar";
+        addAi(null, [
+          paragraph("Para calcular necesito la polar del barco y ahora no está cargada, así que todavía no hay preview."),
+          paragraph("Cargala en el contexto del barco o usá esta velocidad de crucero de demo."),
+          pills(
+            pill("Cargar polar del contexto", "polar", null, "primary"),
+            pill("Usar 6,5 kn (demo)", "speed")
+          )
+        ]);
+      }
+
+      function showScenarios() {
+        state.phase = "scenarios";
+        var wrap = h("div", { class: "scenarios" });
+        scenarios.forEach(function (s) { wrap.append(scenarioCard(s)); });
+        addAi(null, [
+          paragraph("Recomendación de la IA · el motor de ruteo aporta números auditables. Escenarios de demo, no un pronóstico real."),
+          wrap,
+          pills(pill("Ver preview de la ruta nueva", "preview", null, "primary"))
+        ]);
+      }
+
+      function previewCard() {
+        var card = h("div", { class: "preview" });
+        var head = h("div", { class: "preview-head" });
+        head.append(h("span", { text: "Preview · ruta nueva" }), h("span", { class: "demo-chip", text: "demo" }));
+        var bodyEl = h("div", { class: "preview-body" });
+
+        bodyEl.append(kv("Puertos", "El Pireo (GR) → Catania (IT)"));
+        bodyEl.append(kv("Ventana de salida", state.departWindow));
+        bodyEl.append(kv("Llegada estimada", "2/1 · 15:30 · antes del 5/1 21:00"));
+        bodyEl.append(kv("Margen", "3 d 5 h (demo)"));
+
+        var wp = h("div", { class: "wp-list" });
+        ["Cabo Maleas", "Estrecho de Mesina", "Aproximación Catania"].forEach(function (name) {
+          wp.append(h("span", { class: "wp", text: name }));
+        });
+        bodyEl.append(kvNode("Waypoints de aproximación", wp));
+
+        var sources = h("div", { class: "sources" });
+        sources.append(sourceRow("libro", "Libro", "ruta base MED-12 · tramo 3 (solo lectura)"));
+        sources.append(sourceRow("catalogo", "Catálogo", "puertos y waypoints del Mediterráneo"));
+        sources.append(sourceRow("internet", "Internet", "avisos y época (simulado)"));
+        bodyEl.append(kvNode("Fuentes", sources));
+
+        var foot = h("div", { class: "preview-foot" });
+        foot.append(pill("Crear ruta nueva", "confirm", null, "primary"), pill("Cancelar", "cancel"));
+        card.append(head, bodyEl, foot);
+        return card;
+      }
+
+      function kv(label, value) {
+        var dl = h("dl", { class: "kv" });
+        dl.append(h("dt", { text: label }), h("dd", { text: value }));
+        return dl;
+      }
+
+      function kvNode(label, node) {
+        var dl = h("dl", { class: "kv" });
+        dl.append(h("dt", { text: label }), h("dd", null, node));
+        return dl;
+      }
+
+      function sourceRow(cls, name, detail) {
+        var row = h("div", { class: "source " + cls });
+        row.append(h("span", { class: "d" }), h("span", null, h("b", { text: name }), " · " + detail));
+        return row;
+      }
+
+      function showPreview() {
+        state.phase = "preview";
+        addAi(null, [
+          paragraph("Este es el preview. Nada se aplica solo hasta que confirmes. La ruta original del libro queda intacta."),
+          previewCard()
+        ]);
+      }
+
+      function confirmRoute() {
+        state.phase = "done";
+        state.routeCreated = true;
+        body.classList.add("route-created");
+        ownRoutes.replaceChildren(h("li", { class: "new", text: "Ruta nueva (demo) · El Pireo → Catania" }));
+        fichaNote.hidden = false;
+        var success = h("div", { class: "success" });
+        success.append(
+          h("strong", { text: "Ruta nueva creada (demo)" }),
+          "La ruta original del libro (MED-12, solo lectura) no cambió."
+        );
+        addAi(null, [
+          success,
+          paragraph("La ruta nueva queda como tuya; la del libro sigue igual. Recordá que los números son de demo."),
+          pills(pill("Probar de nuevo", "restart"))
+        ]);
+      }
+
+      function cancelPreview() {
+        state.phase = "idle";
+        addAi(null, [
+          paragraph("Cancelado. No se creó ninguna ruta. La ruta original del libro sigue igual."),
+          pills(pill("Probar de nuevo", "restart"), pill("No sé bien los puertos", "ports"))
+        ]);
+      }
+
+      function proceedAfterTiming() {
+        if (!state.polarLoaded) {
+          askPolar();
+          return;
+        }
+        showScenarios();
+      }
+
+      function onTiming(kind, value) {
+        if (kind === "ya") {
+          addUser("Salir ya");
+          state.departWindow = "28/12 · 18:00 → 29/12 · 06:00";
+          proceedAfterTiming();
+          return;
+        }
+        if (kind === "exacta") {
+          if (!value) {
+            addUser("Fecha exacta");
+            askExactDate();
+            return;
+          }
+          addUser("Salir el " + value);
+          var exactMap = {
+            "29/12 · 06:00": "29/12 · 06:00 → 29/12 · 20:00",
+            "30/12 · 04:00": "30/12 · 04:00 → 30/12 · 18:00",
+            "2/1 · 08:00": "2/1 · 08:00 → 2/1 · 22:00"
+          };
+          state.departWindow = exactMap[value] || state.departWindow;
+          proceedAfterTiming();
+          return;
+        }
+        if (kind === "ventana") {
+          if (!value) {
+            addUser("Ventana de días");
+            askWindow();
+            return;
+          }
+          addUser("Ventana " + value);
+          var windowMap = {
+            "29–31/12": "29/12 · 06:00 → 31/12 · 06:00",
+            "30/12–1/1": "30/12 · 06:00 → 1/1 · 06:00"
+          };
+          state.departWindow = windowMap[value] || state.departWindow;
+          proceedAfterTiming();
+        }
+      }
+
+      function handleAction(act, value, btn) {
+        if (state.offline) return;
+        if (btn) btn.disabled = true;
+
+        switch (act) {
+          case "example":
+            startExample();
+            break;
+          case "ports":
+            startPortsQuestion();
+            break;
+          case "port-pair":
+            addUser("El Pireo → Catania");
+            askTiming();
+            break;
+          case "ports-other":
+            addUser("Otro par de puertos");
+            addAi(null, [
+              paragraph("En esta demo solo está cargado El Pireo → Catania. Usalo para ver el flujo completo."),
+              pills(pill("El Pireo → Catania", "port-pair", null, "primary"))
+            ]);
+            break;
+          case "timing":
+            onTiming(value, null);
+            break;
+          case "date":
+            onTiming("exacta", value);
+            break;
+          case "window":
+            onTiming("ventana", value);
+            break;
+          case "polar":
+            state.polarLoaded = true;
+            polarToggle.checked = true;
+            addUser("Cargar polar del contexto");
+            addAi(null, [paragraph("Listo, tomo la polar del contexto. No pregunto la velocidad.")]);
+            showScenarios();
+            break;
+          case "speed":
+            state.polarLoaded = true;
+            polarToggle.checked = true;
+            addUser("Usar 6,5 kn (demo)");
+            addAi(null, [paragraph("Tomo 6,5 kn de crucero de demo como polar simplificada.")]);
+            showScenarios();
+            break;
+          case "preview":
+            showPreview();
+            break;
+          case "confirm":
+            addUser("Crear ruta nueva");
+            confirmRoute();
+            break;
+          case "cancel":
+            addUser("Cancelar");
+            cancelPreview();
+            break;
+          case "restart":
+            resetConversation();
+            break;
+          default:
+            break;
+        }
+      }
+
+      /* ---------- red / offline ---------- */
+      function setOffline(on) {
+        state.offline = on;
+        body.classList.toggle("offline", on);
+        netBtn.textContent = on ? "Volver a conectar" : "Simular sin red";
+        ctxChip.textContent = on
+          ? "Sin conexión · IA apagada · el front sigue operativo"
+          : "Sin ruta · posición 37.9°N 23.7°E · mes: diciembre";
+        composer.disabled = on;
+        sendBtn.disabled = on;
+        chat.setAttribute("aria-hidden", on ? "true" : "false");
+      }
+
+      /* ---------- abrir / cerrar ---------- */
+      function closeConsole() {
+        body.classList.add("console-closed");
+        consoleEl.classList.add("is-closed");
+        consoleEl.setAttribute("aria-hidden", "true");
+        launcher.focus();
+      }
+
+      function openConsole() {
+        body.classList.remove("console-closed");
+        consoleEl.classList.remove("is-closed");
+        consoleEl.removeAttribute("aria-hidden");
+        resetConversation();
+        closeBtn.focus();
+      }
+
+      /* ---------- eventos ---------- */
+      document.addEventListener("click", function (event) {
+        var btn = event.target.closest("[data-act]");
+        if (!btn) return;
+        handleAction(btn.getAttribute("data-act"), btn.getAttribute("data-value"), btn);
+      });
+
+      closeBtn.addEventListener("click", closeConsole);
+      launcher.addEventListener("click", openConsole);
+
+      netBtn.addEventListener("click", function () {
+        setOffline(!state.offline);
+      });
+
+      polarToggle.addEventListener("change", function () {
+        state.polarLoaded = polarToggle.checked;
+        ctxSpeed.textContent = polarToggle.checked
+          ? "6,5 kn al través · no se pregunta la velocidad"
+          : "Polar no cargada · la IA pedirá la velocidad";
+        ctxSpeed.style.color = polarToggle.checked ? "var(--front)" : "var(--action)";
+      });
+
+      function sendTyped() {
+        if (state.offline) return;
+        var text = composer.value.trim();
+        if (!text) return;
+        if (state.phase !== "idle") {
+          composer.value = "";
+          addUser(text);
+          addAi(null, [
+            paragraph("En la demo sigo el pedido de ejemplo. Descartá este mensaje y usá el flujo guiado."),
+            pills(pill("Probar el ejemplo", "example", null, "primary"))
+          ]);
+          return;
+        }
+        composer.value = "";
+        addUser(text);
+        startPortsQuestion();
+      }
+
+      sendBtn.addEventListener("click", sendTyped);
+      composer.addEventListener("keydown", function (event) {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          sendTyped();
+        }
+      });
+
+      document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape" && !consoleEl.classList.contains("is-closed")) {
+          closeConsole();
+        }
+      });
+
+      /* ---------- init ---------- */
+      setOffline(false);
+      resetConversation();
+      closeBtn.focus();
+    })();
+  </script>
+</body>
+</html>
