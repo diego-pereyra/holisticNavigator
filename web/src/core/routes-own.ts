@@ -234,12 +234,16 @@ export function ownRouteFromPoints(
 export function ownRouteToGpx(route: OwnRoute): string {
   const parts = [
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
-      '<gpx version="1.1" creator="Holistic Navigator" xmlns="http://www.topografix.com/GPX/1/1">',
+      '<gpx version="1.1" creator="Holistic Navigator" xmlns="http://www.topografix.com/GPX/1/1" ' +
+      'xmlns:hn="https://holisticnavigator.app/ns/1">',
     "  <rte>",
     `    <name>${xml(route.name)}</name>`,
   ];
   for (const w of route.waypoints) {
-    parts.push(`    <rtept lat="${w.lat}" lon="${w.lon}"><name>${xml(w.name)}</name></rtept>`);
+    parts.push(
+      `    <rtept lat="${w.lat}" lon="${w.lon}"><name>${xml(w.name)}</name>` +
+        `<extensions><hn:mandatory>${w.mandatory ? "true" : "false"}</hn:mandatory></extensions></rtept>`,
+    );
   }
   parts.push("  </rte>", "</gpx>", "");
   return parts.join("\n");

@@ -1,63 +1,67 @@
 ADELANTE
 
-TAREA ÚNICA: AI-ARCH.3 — Reconstruir el mapa de arquitectura por límites reales de ejecución.
+TAREA ÚNICA: AI-DATA.1 — Contrato `RouteProposal` + GPX con extensiones `hn:`.
 
-Contexto: las versiones AI-ARCH.1/2 usaban carriles conceptuales (`front`, `IA`, `deploy`) y no
-representaban bien la arquitectura real. La IA no es una capa: es una función que vive en el
-navegador + Worker. Las fuentes no son una capa: son propiedad de los datos. AI-FE.2 sigue en
-validación y no se toca.
+Contexto: antes del Worker hace falta fijar el formato de intercambio entre la IA y el front.
+El GPX actual pierde `mandatory`; la IA no debe generar geometría completa ni XML a mano. Esta
+tarea implementa solo el contrato puro y la conversión/validación, sin Worker ni UI. AI-FE.2
+sigue en validación y no se toca.
 
-Archivo:
-- Reescribir solo `web/public/proto/ai-architecture.html`.
-- No tocar `web/public/proto/index.html`, `ai-flow.html`, `ai-console.html`, `web/src/`,
-  `AGENTS.md`, `docs/` ni `queue/`.
+Archivos:
+- Nuevo `web/src/core/route-proposal.ts`.
+- Nuevo `web/src/core/route-proposal.test.ts`.
+- Modificar `web/src/core/routes-own.ts` solo para que `ownRouteToGpx` exporte `hn:mandatory`.
+- Modificar `web/src/core/routes-own.test.ts` si hace falta.
+- No tocar `web/src/ui/`, `web/src/main.ts`, `web/public/proto/`, `AGENTS.md`, `docs/` ni `queue/`.
 
-El mapa debe mostrar cuatro cajas de ejecución, no carriles:
-1. **Navegador (cliente):** contiene front base, consola IA, motor de ruteo y datos locales
-   (libro, catálogo, polar, pronóstico, IndexedDB/Cache). Es el único que calcula rutas y aplica
-   cambios. Funciona offline.
-2. **Cloudflare Worker:** endpoint sin estado; valida intención, aplica rate limit, elige
-   proveedor y consulta Internet. No calcula ruteo, no tiene copia del libro/catálogo y no guarda
-   conversaciones. Las claves viven acá, del lado servidor.
-3. **Proveedores de IA:** Workers AI como primario y NVIDIA NIM como secundario con registry de
-   modelos y fallback ante 429/5xx/timeout. Si ambos fallan, IA apagada.
-4. **Internet:** fuentes vivas que solo consulta el Worker.
+Contrato `RouteProposal` (versión 1):
+- `version: 1`
+- `op: "new" | "derive" | "optimize"`
+- `base: string | null` (código/variante de ruta base; obligatorio para `derive`/`optimize`)
+- `origin?`, `destination?` con `name`, `lat`, `lon`
+- `departureWindow?: { from?: string; to?: string }`
+- `arrivalDeadline?: string`
+- `waypoints: { name, lat, lon, role, mandatory, sources? }[]`
+- `role: "origin" | "destination" | "approach" | "via" | "anchor" | "maneuver" | "optional"`
+- `constraints?: { maxWindKn?: number; maxWaveM?: number; maxBoatSpeedKn?: number }`
+- `sources: { type: "libro" | "catalogo" | "internet" | "pronostico" | "polar"; ref: string; label?: string }[]`
+- `explanation?: string`
 
-Relaciones obligatorias:
-- Navegador → Worker (HTTPS): consulta + contexto de solo lectura + paquete de evidencia acotado
-  (ruta, waypoints, citas, candidatos). No se manda el libro entero.
-- Worker → Navegador: respuesta, citas separadas e intención tipada.
-- Worker ↔ Proveedores; Worker ↔ Internet.
-- Dentro del navegador: datos locales → front/motor; consola ↔ front (contexto solo lectura);
-  confirmación → motor → ruta nueva; la ruta original de solo lectura queda intacta.
-- El motor calcula números de navegación; la IA solo recomienda.
-- Deploy como carril separado, fuera del runtime: GitHub Actions → build/test → Cloudflare Pages
-  (front) + Cloudflare Worker. Secretos fuera del repo y del front.
+Validación pura:
+- `parseRouteProposal(input: unknown): { ok: true; proposal } | { ok: false; errors: string[] }`.
+- Rechazar versión distinta de 1, `op` inválido, base faltante en `derive/optimize`, menos de
+  2 waypoints, coordenadas no finitas/fuera de rango, nombre vacío, `role` inválido, `mandatory`
+  no booleano y fuentes mal formadas.
+- Aceptar waypoints opcionales y obligatorios; no exigir que el primero/último sea obligatorio.
 
-Animación:
-- Paquetes animados entre cajas, con play/pausa, anterior/siguiente, reinicio y velocidad.
-- Secuencia mínima: pedido sin ruta → navegador arma contexto/evidencia → HTTPS al Worker →
-  validación/rate limit → Workers AI → fallback NIM si falla → Worker consulta Internet →
-  respuesta con citas/intención → preview y confirmación en la consola → motor del navegador crea
-  ruta nueva.
-- Estado `Sin Internet: IA apagada`: no hay Worker/modelos/respuestas guardadas; navegador, datos
-  locales, mapa, ficha y motor siguen operativos.
-- Carril de deploy animado aparte, sin mezclarse con el flujo de usuario.
-- No mostrar tokens/API keys/secrets; solo `secret servidor`.
-- No usar carriles `front`/`IA`/`deploy` como si fueran capas de ejecución. El deploy sí puede ser
-  un carril aparte.
+Conversión:
+- `proposalToOwnRoute(proposal, id, now?)`: crea una `OwnRoute` nueva con los waypoints y el
+  flag `mandatory` del contrato; recalcula distancia. No toca ninguna ruta existente.
+- `proposalToGpx(proposal)`: GPX 1.1 con `<rte>`/`<rtept>` y extensiones:
+  - namespace `xmlns:hn="https://holisticnavigator.app/ns/1"`;
+  - por waypoint: `<hn:mandatory>`, `<hn:role>` y `<hn:source>` repetible;
+  - a nivel ruta: `<hn:proposal version="1" op="..." base="...">` con deadline/ventana/constraints
+    como texto simple.
+- `parseProposalGpx(xml): RouteProposal | null`: lee `<rte>`/`<rtept>` y las extensiones `hn:`;
+  si faltan extensiones, todos los waypoints nacen obligatorios (compatible con GPX de otras apps).
+- `ownRouteToGpx`: agregar `xmlns:hn` y `<extensions><hn:mandatory>true|false</hn:mandatory></extensions>`
+  en cada `<rtept>`. Mantener `<name>` y coordenadas como están.
+- Round-trip: `proposalToGpx` → `parseProposalGpx` conserva op, base, waypoints, mandatory, role,
+  sources, deadline y constraints. `ownRouteToGpx` → `parseProposalGpx` conserva mandatory.
 
-UI: español rioplatense, estética náutica oscura, sin emojis, targets ≥ 44 px. Responsive
-1440×1000 y 390×844; en celular las cuatro cajas se apilan sin romper la animación.
+Tests obligatorios:
+- Rechazos de validación (cada caso).
+- `proposalToOwnRoute` crea `MIA-*`, conserva mandatory y calcula distancia.
+- GPX con y sin extensiones; escape XML; round-trip de propuesta.
+- `ownRouteToGpx` conserva mandatory true/false y no rompe el test E11.4 existente.
+- No dependencias nuevas.
 
 Criterio de aceptación:
 - `bash scripts/build-web.sh` OK.
-- `cd web && npm test` 262/262.
-- Playwright 1440×1000 y 390×844: sin errores de consola; se ven las cuatro cajas (Navegador,
-  Worker, Proveedores, Internet), el motor dentro del navegador, Internet fuera del Worker y el
-  carril de deploy separado; controles funcionan; estado sin Internet correcto.
+- `cd web && npm test` 262/262 + tests nuevos (puede subir el total).
+- `npx tsc --noEmit` si el repo lo permite; si no, build ya valida.
 
-Commit: `AI-ARCH.3: reconstruir mapa de arquitectura`.
+Commit: `AI-DATA.1: contrato RouteProposal y GPX hn`.
 
 Al terminar: `npm test` en `web/`, build, commit, `git push origin main` y escribir
 `Status:done` como última línea de este archivo.
