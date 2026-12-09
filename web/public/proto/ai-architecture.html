@@ -1,0 +1,634 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Arquitectura IA · mapa animado</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --ocean: #07111d;
+      --panel: #0c1927;
+      --panel-2: #102235;
+      --line: #22384e;
+      --ink: #eaf3f4;
+      --muted: #93a9b8;
+      --ia: #4fc3f7;
+      --worker: #00e676;
+      --front: #80cbc4;
+      --data: #b388ff;
+      --web: #ff8f00;
+      --action: #ffcc80;
+      --alarm: #ff6b7a;
+      --deploy: #ffd166;
+      --shadow: 0 24px 80px rgba(0, 0, 0, 0.42);
+    }
+    * { box-sizing: border-box; }
+    html, body { min-height: 100%; }
+    body {
+      margin: 0;
+      background:
+        radial-gradient(circle at 12% 0%, rgba(79, 195, 247, 0.11), transparent 34rem),
+        radial-gradient(circle at 95% 92%, rgba(179, 136, 255, 0.10), transparent 30rem),
+        linear-gradient(180deg, #06101a, var(--ocean));
+      color: var(--ink);
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    button { font: inherit; }
+    .wrap { width: min(1760px, 100%); margin: 0 auto; padding: 22px clamp(14px, 2.5vw, 34px) 30px; }
+    header { display: flex; align-items: end; justify-content: space-between; gap: 24px; margin-bottom: 18px; }
+    .kicker { margin: 0 0 4px; color: var(--ia); font-size: 12px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; }
+    h1 { margin: 0; font-size: clamp(24px, 3vw, 42px); line-height: 1.02; letter-spacing: -0.03em; }
+    .subtitle { max-width: 84ch; margin: 8px 0 0; color: var(--muted); font-size: 14px; line-height: 1.55; }
+    .controls { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; min-width: 320px; }
+    .btn {
+      min-height: 44px; min-width: 44px; border: 1px solid var(--line); border-radius: 12px; padding: 0 14px;
+      background: var(--panel); color: var(--ink); font-weight: 700; cursor: pointer;
+    }
+    .btn:hover { border-color: var(--ia); }
+    .btn.primary { border-color: var(--ia); background: var(--ia); color: #06121d; }
+    .btn.ghost { background: transparent; }
+    .btn[aria-pressed="true"] { border-color: var(--alarm); color: #ffd7dc; }
+
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: 18px; align-items: stretch; }
+    .card { border: 1px solid var(--line); border-radius: 22px; background: linear-gradient(180deg, rgba(16, 34, 53, 0.88), rgba(8, 18, 30, 0.96)); box-shadow: var(--shadow); }
+    .diagram-card { min-width: 0; padding: 14px; position: relative; overflow: hidden; }
+    .diagram-top { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 2px 4px 12px; }
+    .status-chip { display: inline-flex; gap: 8px; align-items: center; min-height: 32px; border: 1px solid rgba(79,195,247,0.28); border-radius: 999px; padding: 0 12px; background: rgba(79,195,247,0.08); color: #c8e9f5; font-size: 12px; font-weight: 700; }
+    .status-chip::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ia); box-shadow: 0 0 0 4px rgba(79,195,247,0.12); }
+    .legend { display: flex; flex-wrap: wrap; gap: 12px; color: var(--muted); font-size: 11px; font-weight: 700; }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+
+    .canvas { overflow: auto; overscroll-behavior: contain; border-radius: 14px; background: linear-gradient(rgba(79, 195, 247, 0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(79, 195, 247, 0.03) 1px, transparent 1px), rgba(4, 12, 21, 0.7); background-size: 36px 36px; }
+    svg#arch { display: block; width: 100%; min-width: 1120px; height: auto; }
+    .layer { fill: rgba(255,255,255,0.018); stroke: rgba(147,169,184,0.24); stroke-width: 1; }
+    .layer-label { fill: #9fb4c2; font-size: 11px; font-weight: 800; letter-spacing: 0.11em; text-transform: uppercase; }
+    .node { transition: opacity 220ms ease; }
+    .node-box { fill: #0b1b2a; stroke: var(--tint); stroke-opacity: 0.45; stroke-width: 1.3; }
+    .node-bar { fill: var(--tint); opacity: 0.75; }
+    .node-title { fill: var(--ink); font-size: 13px; font-weight: 800; }
+    .node-sub { fill: #b7c8d2; font-size: 10px; font-weight: 600; }
+    .node-note { fill: #8ea4b3; font-size: 9px; font-weight: 700; letter-spacing: 0.02em; }
+    .node.active .node-box { stroke-opacity: 1; filter: url(#glow); }
+    .node.active .node-bar { opacity: 1; }
+    svg.has-focus .node:not(.active):not(.always) { opacity: 0.35; }
+    .flow-path { fill: none; stroke: var(--msg); stroke-width: 1.6; stroke-opacity: 0.16; stroke-linecap: round; transition: stroke-opacity 220ms ease, stroke-width 220ms ease; }
+    .flow-path.active { stroke-opacity: 0.98; stroke-width: 2.6; filter: url(#glow); }
+    .flow-label { fill: #d8e8ee; font-size: 10.5px; font-weight: 700; paint-order: stroke; stroke: #07111d; stroke-width: 5px; stroke-linejoin: round; opacity: 0.28; transition: opacity 220ms ease; }
+    .flow-label.active { opacity: 1; fill: #ffffff; }
+    .packet { fill: var(--msg); opacity: 0; filter: url(#glow); }
+    .deploy-path { stroke-dasharray: 7 7; }
+
+    .step-panel { display: flex; flex-direction: column; min-height: 0; padding: 18px; }
+    .step-count { color: var(--ia); font-size: 11px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; }
+    .step-panel h2 { margin: 8px 0 8px; font-size: clamp(21px, 2vw, 30px); line-height: 1.06; letter-spacing: -0.02em; }
+    .step-body { margin: 0; color: #c7d8df; font-size: 14px; line-height: 1.55; }
+    .invariant { margin-top: 14px; border-left: 3px solid var(--action); border-radius: 0 12px 12px 0; padding: 10px 12px; background: rgba(255, 204, 128, 0.08); color: #f6dfbb; font-size: 12px; line-height: 1.45; font-weight: 650; }
+    .signals { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+    .signal { border: 1px solid var(--line); border-radius: 999px; padding: 5px 9px; background: rgba(255,255,255,0.03); color: #c4d6de; font-size: 10.5px; font-weight: 750; }
+    .timeline { display: grid; gap: 10px; margin-top: 16px; }
+    .rail { height: 5px; overflow: hidden; border-radius: 999px; background: #15283c; }
+    .rail span { display: block; width: 100%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--ia), var(--worker)); transform-origin: left; transform: scaleX(var(--progress, 0.09)); transition: transform 260ms ease; }
+    .dots { display: flex; flex-wrap: wrap; gap: 6px; }
+    .dot-btn { width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 50%; padding: 0; background: transparent; color: var(--muted); font-size: 10px; font-weight: 800; cursor: pointer; }
+    .dot-btn.on { border-color: var(--ia); background: var(--ia); color: #06121d; }
+    .speed-row { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; font-weight: 700; }
+    .speed-row input { width: 100%; accent-color: var(--ia); }
+    .speed-val { min-width: 42px; color: var(--ink); text-align: right; }
+
+    .facts { margin-top: auto; padding-top: 18px; }
+    .facts h3 { margin: 0 0 8px; color: var(--muted); font-size: 10.5px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; }
+    .facts-grid { display: grid; gap: 7px; }
+    .fact { display: grid; grid-template-columns: 96px 1fr; gap: 8px; align-items: start; border: 1px solid var(--line); border-radius: 10px; padding: 8px 9px; background: rgba(255,255,255,0.025); font-size: 11px; line-height: 1.35; }
+    .fact b { color: var(--ink); }
+    .fact span { color: var(--muted); }
+
+    .rules { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 18px; }
+    .rule { border: 1px solid var(--line); border-radius: 16px; padding: 13px 14px; background: rgba(12, 25, 39, 0.76); color: var(--muted); font-size: 12px; line-height: 1.45; }
+    .rule b { display: block; margin-bottom: 3px; color: var(--ink); font-size: 12.5px; }
+    .rule.accent { border-color: rgba(255, 204, 128, 0.35); }
+    .rule.data { border-color: rgba(179, 136, 255, 0.3); }
+    .rule.offline { border-color: rgba(255, 107, 122, 0.38); }
+
+    .offline-banner {
+      display: none; position: absolute; inset: 14px; z-index: 3; align-items: center; justify-content: center;
+      border-radius: 16px; background: rgba(7, 17, 29, 0.82); backdrop-filter: blur(6px);
+    }
+    .offline-card { max-width: 560px; border: 1px solid rgba(255, 107, 122, 0.45); border-radius: 20px; padding: 22px; background: #101a24; box-shadow: var(--shadow); text-align: center; }
+    .offline-card strong { display: block; margin-bottom: 8px; color: #ffb8c2; font-size: 22px; }
+    .offline-card p { margin: 0; color: #c7d8df; font-size: 14px; line-height: 1.55; }
+    body.offline .offline-banner { display: flex; }
+    body.offline .node[data-group="ia"] { opacity: 0.16; }
+    body.offline .status-chip::before { background: var(--alarm); box-shadow: 0 0 0 4px rgba(255, 107, 122, 0.14); }
+    body.offline .status-chip { border-color: rgba(255,107,122,0.35); color: #ffd7dc; }
+
+    @media (max-width: 1180px) {
+      header { align-items: start; flex-direction: column; }
+      .controls { justify-content: start; }
+      .layout { grid-template-columns: 1fr; }
+      .step-panel { min-height: 420px; }
+      .rules { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 700px) {
+      .wrap { padding: 14px 10px 24px; }
+      .diagram-card { padding: 10px; }
+      .rules { grid-template-columns: 1fr; }
+      .step-panel { padding: 15px; }
+      .controls .btn { flex: 1 1 calc(50% - 8px); }
+      .fact { grid-template-columns: 1fr; gap: 2px; }
+      svg#arch { min-width: 980px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <p class="kicker">Arquitectura de la capa IA</p>
+        <h1>El mapa muestra quién hace qué. El front sigue mandando.</h1>
+        <p class="subtitle">
+          El front base calcula y aplica cambios reales. La consola IA solo propone con contexto de solo lectura.
+          El Worker valida y llama modelos; la respuesta vuelve con citas y una intención tipada, y el motor de ruteo
+          crea una ruta nueva solo después de confirmación.
+        </p>
+      </div>
+      <div class="controls" aria-label="Controles del mapa de arquitectura">
+        <button class="btn" id="prev" type="button">Anterior</button>
+        <button class="btn primary" id="play" type="button">Pausa</button>
+        <button class="btn" id="next" type="button">Siguiente</button>
+        <button class="btn" id="reset" type="button">Reinicio</button>
+        <button class="btn ghost" id="offline" type="button" aria-pressed="false">Sin Internet</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="diagram-card card" aria-label="Mapa animado de arquitectura">
+        <div class="diagram-top">
+          <span class="status-chip" id="status-chip">Con Internet · front base operativo · IA disponible</span>
+          <div class="legend" aria-hidden="true">
+            <span style="color:var(--ia)"><i class="dot"></i>consulta IA</span>
+            <span style="color:var(--worker)"><i class="dot"></i>Worker/validación</span>
+            <span style="color:var(--data)"><i class="dot"></i>grounding/citas</span>
+            <span style="color:var(--action)"><i class="dot"></i>confirmación/acción</span>
+            <span style="color:var(--deploy)"><i class="dot"></i>despliegue</span>
+          </div>
+        </div>
+
+        <div class="canvas">
+          <svg id="arch" viewBox="0 0 1380 860" role="img" aria-labelledby="arch-title arch-desc">
+            <title id="arch-title">Arquitectura de la capa IA de Holistic Navigator</title>
+            <desc id="arch-desc">Mapa con front base, consola IA, Worker en Cloudflare, Workers AI primario, NVIDIA NIM secundario, fuentes de grounding, motor de ruteo y carril de despliegue por GitHub Actions.</desc>
+            <defs>
+              <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+                <feGaussianBlur stdDeviation="3.2" result="blur"></feGaussianBlur>
+                <feMerge><feMergeNode in="blur"></feMergeNode><feMergeNode in="SourceGraphic"></feMergeNode></feMerge>
+              </filter>
+              <marker id="arr-ia" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#4fc3f7"></path></marker>
+              <marker id="arr-worker" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#00e676"></path></marker>
+              <marker id="arr-data" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#b388ff"></path></marker>
+              <marker id="arr-action" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#ffcc80"></path></marker>
+              <marker id="arr-front" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#80cbc4"></path></marker>
+              <marker id="arr-deploy" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#ffd166"></path></marker>
+              <marker id="arr-alarm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#ff6b7a"></path></marker>
+            </defs>
+
+            <rect class="layer" x="28" y="28" width="1324" height="150" rx="18"></rect>
+            <text class="layer-label" x="48" y="52">Frente del usuario</text>
+            <rect class="layer" x="28" y="200" width="1324" height="210" rx="18"></rect>
+            <text class="layer-label" x="48" y="224">Capa IA (separada)</text>
+            <rect class="layer" x="28" y="432" width="1324" height="250" rx="18"></rect>
+            <text class="layer-label" x="48" y="456">Fuentes, motor y cálculo</text>
+            <rect class="layer" x="28" y="704" width="1324" height="126" rx="18"></rect>
+            <text class="layer-label" x="48" y="728">Despliegue (carril aparte)</text>
+
+            <g id="nodes"></g>
+            <g id="flows"></g>
+            <g id="packets"></g>
+          </svg>
+        </div>
+
+        <div class="offline-banner" aria-hidden="true">
+          <div class="offline-card">
+            <strong>Sin Internet: IA apagada</strong>
+            <p>El front base sigue operativo: mapa, ficha, catálogo y motor local de ruteo. No se consulta a modelos, no hay respuestas guardadas y no se crea ninguna ruta por IA.</p>
+          </div>
+        </div>
+      </section>
+
+      <aside class="step-panel card" aria-live="polite">
+        <div class="step-count" id="step-count">Paso 1 de 11</div>
+        <h2 id="step-title"></h2>
+        <p class="step-body" id="step-body"></p>
+        <div class="invariant" id="step-invariant"></div>
+        <div class="signals" id="step-signals"></div>
+
+        <div class="timeline">
+          <div class="rail" aria-hidden="true"><span id="progress"></span></div>
+          <div class="dots" id="dots" aria-label="Ir a un paso"></div>
+          <div class="speed-row">
+            <label for="speed">Velocidad</label>
+            <input id="speed" type="range" min="0.5" max="1.8" step="0.1" value="1">
+            <span class="speed-val" id="speed-val">1.0x</span>
+          </div>
+        </div>
+
+        <div class="facts">
+          <h3>Límites de arquitectura</h3>
+          <div class="facts-grid">
+            <div class="fact"><b>Calcula el motor</b><span>Distancias, tiempos, ruteo y ruta nueva con polar del barco + pronóstico.</span></div>
+            <div class="fact"><b>Recomienda la IA</b><span>Explica, compara y propone una intención tipada con citas. No inventa números de navegación.</span></div>
+            <div class="fact"><b>Worker</b><span>Valida intención, aplica límite de uso y llama modelos. Sin persistencia de conversaciones.</span></div>
+            <div class="fact"><b>Secretos</b><span>Claves solo del lado servidor (etiqueta <code>secret servidor</code>). Nunca en el navegador ni en el repo.</span></div>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <section class="rules" aria-label="Reglas visibles">
+      <article class="rule"><b>Consola separada</b>La consola IA lee contexto y muestra preview. No toca el DOM del mapa ni las señales del front.</article>
+      <article class="rule accent"><b>Confirmación obligatoria</b>Ninguna acción se aplica sola. La IA propone; la persona confirma; el front ejecuta.</article>
+      <article class="rule data"><b>Ruta original intacta</b>El motor crea una ruta nueva. Nunca modifica una ruta de solo lectura del libro/catálogo.</article>
+      <article class="rule offline"><b>Sin Internet, sin IA</b>Si no hay red o fallan ambos modelos, la IA queda apagada. El mapa base sigue usable.</article>
+    </section>
+  </div>
+  <script>
+    const nodes = [
+      { id: "user", label: "Navegante", sub: "pide, revisa y confirma", note: "decisión humana", x: 70, y: 74, w: 220, h: 76, tint: "#ffcc80", group: "front" },
+      { id: "front", label: "Front base", sub: "mapa · ficha · catálogo", note: "sigue operativo sin IA", x: 360, y: 66, w: 300, h: 92, tint: "#80cbc4", group: "front", always: true },
+      { id: "console", label: "Consola IA", sub: "panel propio · contexto de solo lectura", note: "preview + confirmación", x: 760, y: 66, w: 300, h: 92, tint: "#4fc3f7", group: "ia" },
+      { id: "worker", label: "Worker de Cloudflare", sub: "endpoint único · valida intención", note: "rate limit · sin persistencia", x: 540, y: 250, w: 320, h: 96, tint: "#00e676", group: "ia" },
+      { id: "secrets", label: "Secretos del servidor", sub: "secret servidor · secret servidor", note: "fuera del repo y del front", x: 930, y: 252, w: 250, h: 92, tint: "#93a9b8", group: "ia" },
+      { id: "wai", label: "Workers AI", sub: "modelo primario", note: "respuesta + intención tipada", x: 330, y: 468, w: 240, h: 86, tint: "#4fc3f7", group: "ia" },
+      { id: "nim", label: "NVIDIA NIM", sub: "secundario · registry de modelos", note: "fallback 429/5xx/timeout", x: 620, y: 468, w: 280, h: 86, tint: "#ff8f00", group: "ia" },
+      { id: "ground", label: "Grounding / fuentes", sub: "Libro · Catálogo · Internet · Pronóstico", note: "citas separadas", x: 960, y: 462, w: 320, h: 98, tint: "#b388ff", group: "ia" },
+      { id: "motor", label: "Motor de ruteo", sub: "polar del barco + pronóstico", note: "crea ruta nueva (no modifica)", x: 520, y: 600, w: 340, h: 96, tint: "#ffcc80", group: "front", always: true },
+      { id: "github", label: "GitHub Actions", sub: "build · test · deploy", note: "carril de CI/CD", x: 250, y: 742, w: 260, h: 78, tint: "#ffd166", group: "deploy" },
+      { id: "wrangler", label: "Wrangler", sub: "publica Worker y assets", note: "usa secretos del servidor", x: 610, y: 742, w: 240, h: 78, tint: "#ffd166", group: "deploy" },
+      { id: "cloudflare", label: "Cloudflare", sub: "front + Worker en ejecución", note: "producción", x: 950, y: 742, w: 260, h: 78, tint: "#ffd166", group: "deploy" }
+    ];
+
+    const byId = Object.fromEntries(nodes.map((n) => [n.id, n]));
+    const C = (id) => ({ x: byId[id].x + byId[id].w / 2, y: byId[id].y + byId[id].h / 2 });
+    const E = (id, side) => {
+      const n = byId[id];
+      if (side === "top") return { x: n.x + n.w / 2, y: n.y };
+      if (side === "bottom") return { x: n.x + n.w / 2, y: n.y + n.h };
+      if (side === "left") return { x: n.x, y: n.y + n.h / 2 };
+      if (side === "right") return { x: n.x + n.w, y: n.y + n.h / 2 };
+      return C(id);
+    };
+    const path = (from, to, kind, label, opts = {}) => {
+      const a = typeof from === "string" ? E(from, opts.fs || "right") : from;
+      const b = typeof to === "string" ? E(to, opts.ts || "left") : to;
+      const dx = (b.x - a.x) * (opts.curve ?? 0.35);
+      const dy = (b.y - a.y) * (opts.curve ?? 0.35);
+      const c1x = a.x + (opts.c1x ?? dx);
+      const c1y = a.y + (opts.c1y ?? dy);
+      const c2x = b.x - (opts.c2x ?? dx);
+      const c2y = b.y - (opts.c2y ?? dy);
+      const d = `M ${a.x} ${a.y} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${b.x} ${b.y}`;
+      const t = opts.t ?? 0.5;
+      const mt = 1 - t;
+      const lx = mt*mt*mt*a.x + 3*mt*mt*t*c1x + 3*mt*t*t*c2x + t*t*t*b.x;
+      const ly = mt*mt*mt*a.y + 3*mt*mt*t*c1y + 3*mt*t*t*c2y + t*t*t*b.y;
+      return { d, label, kind, lx: lx + (opts.lx || 0), ly: ly + (opts.ly || -8), dashed: !!opts.dashed };
+    };
+
+    const steps = [
+      {
+        title: "Pedido sin ruta calculada",
+        body: "La persona escribe un pedido en lenguaje natural desde la consola IA. No pide coordenadas ni fórmulas: pide una intención de navegación.",
+        invariant: "La consola IA es un panel separado. No toca el DOM del mapa ni las señales del front.",
+        signals: ["navegante → consola IA", "pedido en texto"],
+        flows: [
+          path("user", "console", "action", "pedido sin ruta", { fs: "right", ts: "left", curve: 0.1 }),
+          path("console", "front", "front", "lee estado visible (solo lectura)", { fs: "left", ts: "right", c1y: -40, c2y: -40, ly: -14 })
+        ]
+      },
+      {
+        title: "La consola toma contexto de solo lectura",
+        body: "La consola arma un contexto con la ruta visible, el catálogo y el estado del mapa. Solo lectura: no modifica nada.",
+        invariant: "El contexto sale del front, pero la consola no escribe sobre el mapa ni sobre rutas.",
+        signals: ["consola IA → front base", "contexto de solo lectura"],
+        flows: [
+          path("front", "console", "front", "ruta, ficha, catálogo, mapa", { fs: "right", ts: "left", c1y: 40, c2y: 40, ly: 18 }),
+          path("console", "console", "ia", "arma contexto", { fs: "top", ts: "right", c1x: 0, c1y: -70, c2x: 70, c2y: 0, lx: 72, ly: -10, t: 0.45 })
+        ]
+      },
+      {
+        title: "El Worker valida la intención",
+        body: "La consola envía la intención al endpoint único del Worker. El Worker valida el pedido, aplica límite de uso y prepara la llamada al modelo.",
+        invariant: "La clave del modelo no sale del servidor. El Worker no guarda conversaciones.",
+        signals: ["consola IA → Worker", "validación + rate limit"],
+        flows: [
+          path("console", "worker", "worker", "intención + contexto", { fs: "bottom", ts: "top", curve: 0.15 }),
+          path("secrets", "worker", "worker", "secret servidor", { fs: "left", ts: "right", curve: 0.1, ly: -10 }),
+          path("worker", "worker", "worker", "valida intención / límite de uso", { fs: "left", ts: "bottom", c1x: -80, c1y: 0, c2x: 0, c2y: 70, lx: -108, ly: 30, t: 0.45 })
+        ]
+      },
+      {
+        title: "Workers AI responde primero",
+        body: "El Worker consulta primero a Workers AI. El modelo devuelve texto con citas separadas y una intención tipada, no una orden directa al mapa.",
+        invariant: "La IA recomienda; no calcula ruteo ni toca el front. El resultado es una propuesta estructurada.",
+        signals: ["Worker → Workers AI", "primario"],
+        flows: [
+          path("worker", "wai", "ia", "prompt validado", { fs: "bottom", ts: "top", c1x: -40, c1y: 60, c2x: -10, c2y: -60, ly: -10 }),
+          path("wai", "worker", "data", "respuesta + citas + intención tipada", { fs: "top", ts: "bottom", c1x: 20, c1y: -70, c2x: 40, c2y: 60, ly: -12 })
+        ]
+      },
+      {
+        title: "Fallback a NVIDIA NIM si falla",
+        body: "Si Workers AI devuelve 429, 5xx o timeout, el Worker usa el registry de modelos y prueba NVIDIA NIM como secundario.",
+        invariant: "El fallback es automático en el servidor. Si ambos fallan, la IA queda apagada y no se inventa respuesta.",
+        signals: ["429 / 5xx / timeout", "Worker → NVIDIA NIM"],
+        flows: [
+          path("worker", "wai", "alarm", "falla primario (429/5xx/timeout)", { fs: "bottom", ts: "top", c1x: -70, c1y: 50, c2x: -30, c2y: -50, ly: -10 }),
+          path("worker", "nim", "action", "fallback por registry de modelos", { fs: "bottom", ts: "top", c1x: 20, c1y: 60, c2x: -20, c2y: -60, ly: -10 }),
+          path("nim", "worker", "data", "respuesta secundaria", { fs: "top", ts: "bottom", c1x: 20, c1y: -70, c2x: -20, c2y: 70, ly: -12 })
+        ]
+      },
+      {
+        title: "Grounding con citas separadas",
+        body: "Antes de cerrar la propuesta, el Worker cruza fuentes: Libro, Catálogo, Internet y Pronóstico. Las citas vuelven separadas de la respuesta.",
+        invariant: "Las fuentes se muestran como evidencia. No se mezclan con texto inventado.",
+        signals: ["Worker → fuentes", "citas separadas"],
+        flows: [
+          path("worker", "ground", "data", "consulta grounding", { fs: "right", ts: "top", c1x: 120, c1y: 10, c2x: -20, c2y: -90, ly: -10 }),
+          path("ground", "worker", "data", "Libro · Catálogo · Internet · Pronóstico", { fs: "left", ts: "right", c1x: -120, c1y: 50, c2x: 120, c2y: 40, ly: 18 })
+        ]
+      },
+      {
+        title: "Preview en la consola",
+        body: "La consola muestra la propuesta: explicación, citas y una intención tipada lista para confirmar. Todavía no cambia ninguna ruta.",
+        invariant: "Preview no es ejecución. La persona puede cancelar sin efectos en el mapa.",
+        signals: ["Worker → consola IA", "preview legible"],
+        flows: [
+          path("worker", "console", "ia", "propuesta + citas + intención tipada", { fs: "top", ts: "bottom", c1x: 30, c1y: -80, c2x: 20, c2y: 80, ly: -10 }),
+          path("console", "user", "action", "muestra preview para decidir", { fs: "left", ts: "right", c1y: -30, c2y: -30, ly: -14 })
+        ]
+      },
+      {
+        title: "Confirmación humana",
+        body: "La persona confirma la intención. Solo entonces la consola envía la orden confirmada al front base.",
+        invariant: "Sin confirmación explícita no hay acción. La IA no aplica cambios por su cuenta.",
+        signals: ["navegante confirma", "orden confirmada"],
+        flows: [
+          path("user", "console", "action", "confirmar intención", { fs: "right", ts: "left", c1y: 24, c2y: 24, ly: 18 }),
+          path("console", "front", "action", "orden confirmada (intención tipada)", { fs: "left", ts: "right", c1y: 65, c2y: 65, ly: 20 })
+        ]
+      },
+      {
+        title: "El motor crea una ruta nueva",
+        body: "El front base pasa la orden confirmada al motor de ruteo. El motor calcula con polar del barco y pronóstico, y crea una ruta nueva.",
+        invariant: "El motor calcula números de navegación. Nunca modifica una ruta de solo lectura; crea una ruta nueva.",
+        signals: ["front → motor de ruteo", "ruta nueva"],
+        flows: [
+          path("front", "motor", "action", "orden confirmada", { fs: "bottom", ts: "top", c1x: 10, c1y: 80, c2x: -40, c2y: -90, ly: -8 }),
+          path("ground", "motor", "data", "pronóstico / datos", { fs: "bottom", ts: "right", c1x: -10, c1y: 90, c2x: 100, c2y: -10, ly: 12 }),
+          path("motor", "front", "front", "ruta nueva calculada", { fs: "top", ts: "bottom", c1x: -90, c1y: -90, c2x: 10, c2y: 80, ly: -14 })
+        ]
+      },
+      {
+        title: "Sin Internet: IA apagada",
+        body: "Con este estado activo, la consola no consulta al Worker ni a modelos. El front base sigue operativo y no hay respuestas guardadas.",
+        invariant: "Sin red no hay IA. Tampoco se muestran resultados viejos como si fueran actuales.",
+        signals: ["sin Internet", "front base operativo"],
+        offline: true,
+        flows: [
+          path("console", "worker", "alarm", "sin conexión: no se consulta", { fs: "bottom", ts: "top", curve: 0.15 }),
+          path("worker", "wai", "alarm", "sin llamada a modelos", { fs: "bottom", ts: "top", c1x: -40, c1y: 60, c2x: -10, c2y: -60, ly: -10 }),
+          path("front", "motor", "front", "mapa/ficha/ruteo local siguen", { fs: "bottom", ts: "top", c1x: 10, c1y: 80, c2x: -40, c2y: -90, ly: -8 })
+        ]
+      },
+      {
+        title: "Despliegue separado (CI/CD)",
+        body: "El despliegue corre por otro carril: GitHub Actions ejecuta build y pruebas, Wrangler publica y Cloudflare sirve front y Worker. Los secretos quedan en el servidor.",
+        invariant: "El carril de CI/CD no forma parte del flujo de consulta del usuario. Las claves no viajan al repo ni al navegador.",
+        signals: ["GitHub Actions → Wrangler → Cloudflare", "secret servidor"],
+        deploy: true,
+        flows: [
+          path("github", "wrangler", "deploy", "build/test aprobados", { fs: "right", ts: "left", curve: 0.05, dashed: true }),
+          path("wrangler", "cloudflare", "deploy", "deploy de Worker y front", { fs: "right", ts: "left", curve: 0.05, dashed: true }),
+          path("secrets", "wrangler", "deploy", "secret servidor (deploy)", { fs: "bottom", ts: "top", c1x: -40, c1y: 120, c2x: 40, c2y: -120, ly: -8, dashed: true })
+        ]
+      }
+    ];
+    const svg = document.getElementById("arch");
+    const nodesLayer = document.getElementById("nodes");
+    const flowsLayer = document.getElementById("flows");
+    const packetsLayer = document.getElementById("packets");
+    const stepCount = document.getElementById("step-count");
+    const stepTitle = document.getElementById("step-title");
+    const stepBody = document.getElementById("step-body");
+    const stepInvariant = document.getElementById("step-invariant");
+    const stepSignals = document.getElementById("step-signals");
+    const progress = document.getElementById("progress");
+    const dots = document.getElementById("dots");
+    const playBtn = document.getElementById("play");
+    const offlineBtn = document.getElementById("offline");
+    const statusChip = document.getElementById("status-chip");
+    const speedInput = document.getElementById("speed");
+    const speedVal = document.getElementById("speed-val");
+    const NS = "http://www.w3.org/2000/svg";
+
+    const nodeEl = new Map();
+    const flowEls = [];
+    let current = 0;
+    let playing = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let timer = null;
+    let rafs = [];
+    let speed = 1;
+
+    function el(tag, attrs, parent) {
+      const n = document.createElementNS(NS, tag);
+      for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v);
+      if (parent) parent.append(n);
+      return n;
+    }
+
+    function renderNodes() {
+      for (const n of nodes) {
+        const g = el("g", { class: "node" + (n.always ? " always" : ""), "data-node": n.id, "data-group": n.group, style: `--tint:${n.tint}` }, nodesLayer);
+        el("rect", { class: "node-box", x: n.x, y: n.y, width: n.w, height: n.h, rx: 18 }, g);
+        el("rect", { class: "node-bar", x: n.x, y: n.y, width: 6, height: n.h, rx: 3 }, g);
+        el("text", { class: "node-title", x: n.x + 18, y: n.y + 30 }, g).textContent = n.label;
+        el("text", { class: "node-sub", x: n.x + 18, y: n.y + 50 }, g).textContent = n.sub;
+        el("text", { class: "node-note", x: n.x + 18, y: n.y + 70 }, g).textContent = n.note;
+        nodeEl.set(n.id, g);
+      }
+    }
+
+    function kindColor(kind) {
+      if (kind === "data") return "var(--data)";
+      if (kind === "action") return "var(--action)";
+      if (kind === "worker") return "var(--worker)";
+      if (kind === "front") return "var(--front)";
+      if (kind === "deploy") return "var(--deploy)";
+      if (kind === "alarm") return "var(--alarm)";
+      return "var(--ia)";
+    }
+    function kindMarker(kind) {
+      const map = { data: "arr-data", action: "arr-action", worker: "arr-worker", front: "arr-front", deploy: "arr-deploy", alarm: "arr-alarm", ia: "arr-ia" };
+      return `url(#${map[kind] || "arr-ia"})`;
+    }
+
+    function clearFlows() {
+      flowsLayer.replaceChildren();
+      packetsLayer.replaceChildren();
+      flowEls.length = 0;
+    }
+
+    function buildFlows(step) {
+      clearFlows();
+      step.flows.forEach((f, i) => {
+        const p = el("path", { d: f.d, class: "flow-path" + (f.dashed ? " deploy-path" : ""), "marker-end": kindMarker(f.kind) }, flowsLayer);
+        p.style.setProperty("--msg", kindColor(f.kind));
+        const label = el("text", { class: "flow-label", x: f.lx, y: f.ly, "text-anchor": "middle" }, flowsLayer);
+        label.textContent = f.label;
+        const pkt = el("circle", { class: "packet", r: 5.5 }, packetsLayer);
+        pkt.style.setProperty("--msg", kindColor(f.kind));
+        flowEls.push({ path: p, label, pkt, delay: i * 260 });
+      });
+    }
+
+    function cancelAnims() {
+      for (const id of rafs) cancelAnimationFrame(id);
+      rafs = [];
+      for (const f of flowEls) f.pkt.style.opacity = "0";
+    }
+
+    function animateFlow(item, speedFactor) {
+      const len = item.path.getTotalLength();
+      const duration = 1100 / speedFactor;
+      const start = performance.now() + (item.delay / speedFactor);
+      function frame(now) {
+        const t = Math.max(0, Math.min(1, (now - start) / duration));
+        const pt = item.path.getPointAtLength(len * t);
+        item.pkt.setAttribute("cx", pt.x);
+        item.pkt.setAttribute("cy", pt.y);
+        item.pkt.style.opacity = t > 0 && t < 1 ? "1" : "0";
+        if (t < 1) rafs.push(requestAnimationFrame(frame));
+      }
+      rafs.push(requestAnimationFrame(frame));
+    }
+
+    const stepNodes = [
+      ["user","console","front"],
+      ["front","console"],
+      ["console","worker","secrets"],
+      ["worker","wai"],
+      ["worker","wai","nim"],
+      ["worker","ground"],
+      ["worker","console","user"],
+      ["user","console","front"],
+      ["front","motor","ground"],
+      ["console","worker","wai","front","motor"],
+      ["github","wrangler","cloudflare","secrets"]
+    ];
+
+    function applyStep(index, animate) {
+      current = (index + steps.length) % steps.length;
+      const step = steps[current];
+      const offline = step.offline === true;
+      document.body.classList.toggle("offline", offline);
+      statusChip.textContent = offline
+        ? "Sin Internet · IA apagada · el front base sigue operativo"
+        : "Con Internet · front base operativo · IA disponible";
+      offlineBtn.setAttribute("aria-pressed", offline ? "true" : "false");
+      offlineBtn.textContent = offline ? "Volver a conectar" : "Sin Internet";
+
+      buildFlows(step);
+      cancelAnims();
+      svg.classList.add("has-focus");
+
+      for (const [id, g] of nodeEl.entries()) g.classList.toggle("active", stepNodes[current].includes(id));
+      // dim IA nodes in offline step to reinforce state
+      if (offline) {
+        for (const [id, g] of nodeEl.entries()) {
+          if (g.dataset.group === "ia") g.style.opacity = "0.18";
+          if (g.dataset.group === "deploy") g.style.opacity = "0.35";
+          if (id === "front" || id === "motor" || id === "user") g.style.opacity = "1";
+        }
+      } else {
+        for (const g of nodeEl.values()) g.style.opacity = "";
+      }
+
+      for (const f of flowEls) { f.path.classList.add("active"); f.label.classList.add("active"); }
+
+      stepCount.textContent = `Paso ${current + 1} de ${steps.length}`;
+      stepTitle.textContent = step.title;
+      stepBody.textContent = step.body;
+      stepInvariant.textContent = step.invariant;
+      stepSignals.replaceChildren(...step.signals.map((t) => {
+        const s = document.createElement("span"); s.className = "signal"; s.textContent = t; return s;
+      }));
+      progress.style.setProperty("--progress", String((current + 1) / steps.length));
+      for (const b of dots.querySelectorAll(".dot-btn")) b.classList.toggle("on", Number(b.textContent) === current + 1);
+
+      if (animate) for (const f of flowEls) animateFlow(f, speed);
+      else for (const f of flowEls) { const pt = f.path.getPointAtLength(f.path.getTotalLength() * 0.98); f.pkt.setAttribute("cx", pt.x); f.pkt.setAttribute("cy", pt.y); f.pkt.style.opacity = "0.0"; }
+    }
+
+    function stop() {
+      playing = false;
+      playBtn.textContent = "Reproducir";
+      clearInterval(timer); timer = null;
+    }
+    function start() {
+      if (document.body.classList.contains("offline") && steps[current].offline) {
+        // allow playing through sequence but keep offline visuals when on offline step
+      }
+      playing = true;
+      playBtn.textContent = "Pausa";
+      clearInterval(timer);
+      timer = setInterval(() => {
+        const next = (current + 1) % steps.length;
+        applyStep(next, true);
+      }, Math.max(1200, 3200 / speed));
+    }
+    function restart() { stop(); applyStep(0, true); if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) start(); }
+
+    function renderDots() {
+      steps.forEach((_, i) => {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "dot-btn"; b.textContent = String(i + 1);
+        b.setAttribute("aria-label", `Ir al paso ${i + 1}`);
+        b.addEventListener("click", () => { stop(); applyStep(i, true); });
+        dots.append(b);
+      });
+    }
+
+    document.getElementById("next").addEventListener("click", () => { stop(); applyStep(current + 1, true); });
+    document.getElementById("prev").addEventListener("click", () => { stop(); applyStep(current - 1, true); });
+    document.getElementById("reset").addEventListener("click", restart);
+    playBtn.addEventListener("click", () => { if (playing) stop(); else start(); });
+    offlineBtn.addEventListener("click", () => {
+      if (steps[current].offline) { stop(); applyStep(0, true); }
+      else { stop(); applyStep(9, true); } // step 10 (index 9) is "Sin Internet"
+    });
+    speedInput.addEventListener("input", () => {
+      speed = parseFloat(speedInput.value) || 1;
+      speedVal.textContent = speed.toFixed(1) + "x";
+      if (playing) { stop(); start(); }
+    });
+    document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); });
+    document.addEventListener("keydown", (e) => {
+      if (e.target.closest("input,select,textarea,button")) return;
+      if (e.key === "ArrowRight") { stop(); applyStep(current + 1, true); }
+      if (e.key === "ArrowLeft") { stop(); applyStep(current - 1, true); }
+      if (e.key === " ") { e.preventDefault(); if (playing) stop(); else start(); }
+    });
+
+    renderNodes();
+    renderDots();
+    applyStep(0, false);
+    // draw initial static packets at end of paths for clarity
+    for (const f of flowEls) { const pt = f.path.getPointAtLength(f.path.getTotalLength()); f.pkt.setAttribute("cx", pt.x); f.pkt.setAttribute("cy", pt.y); }
+    if (playing) start();
+  </script>
+</body>
+</html>
