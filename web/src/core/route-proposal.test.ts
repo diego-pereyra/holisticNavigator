@@ -45,7 +45,11 @@ function sampleProposal(): RouteProposal {
       },
     ],
     constraints: { maxWindKn: 20, maxWaveM: 1.5, maxBoatSpeedKn: 6 },
-    explanation: "Ruta costera",
+    sources: [
+      { type: "libro", ref: "AN12", label: "Derrotero Río de la Plata" },
+      { type: "internet", ref: "https://ejemplo.test/ruta" },
+    ],
+    explanation: "Ruta costera <segura> & directa",
   };
 }
 
@@ -58,6 +62,7 @@ function minimalProposal(): RouteProposal {
       { name: "A", lat: 0, lon: 0, role: "origin", mandatory: true },
       { name: "B", lat: 0, lon: 1, role: "destination", mandatory: true },
     ],
+    sources: [],
   };
 }
 
@@ -65,7 +70,7 @@ function asRaw(value: RouteProposal, patch: Record<string, unknown>): unknown {
   return { ...value, ...patch };
 }
 
-test("AI-DATA.1 acepta una propuesta válida completa", () => {
+test("AI-DATA.2 acepta una propuesta válida completa", () => {
   const result = parseRouteProposal(sampleProposal());
   assert.equal(result.ok, true);
   if (!result.ok) return;
@@ -76,6 +81,13 @@ test("AI-DATA.1 acepta una propuesta válida completa", () => {
   assert.deepEqual(result.proposal.waypoints.map((w) => w.role), ["origin", "via", "destination"]);
   assert.equal(result.proposal.arrivalDeadline, "2026-12-11T18:00:00Z");
   assert.deepEqual(result.proposal.constraints, { maxWindKn: 20, maxWaveM: 1.5, maxBoatSpeedKn: 6 });
+  assert.deepEqual(result.proposal.origin, { name: "Salida", lat: -34.6, lon: -58.4 });
+  assert.deepEqual(result.proposal.destination, { name: "Llegada", lat: -35.0, lon: -57.0 });
+  assert.deepEqual(result.proposal.sources, [
+    { type: "libro", ref: "AN12", label: "Derrotero Río de la Plata" },
+    { type: "internet", ref: "https://ejemplo.test/ruta" },
+  ]);
+  assert.equal(result.proposal.explanation, "Ruta costera <segura> & directa");
 });
 
 test("AI-DATA.1 acepta JSON en texto y waypoints sin extremos obligatorios", () => {
@@ -145,7 +157,7 @@ test("AI-DATA.1 rechaza nombre vacío, role inválido y mandatory no booleano", 
   assert.equal(parseRouteProposal(badMandatory).ok, false);
 });
 
-test("AI-DATA.1 rechaza fuentes mal formadas", () => {
+test("AI-DATA.2 rechaza fuentes mal formadas en waypoints y propuesta", () => {
   const notArray = minimalProposal();
   // @ts-expect-error sources deliberadamente inválidas
   notArray.waypoints = notArray.waypoints.map((w, i) => (i === 0 ? { ...w, sources: "libro" } : w));
@@ -163,6 +175,16 @@ test("AI-DATA.1 rechaza fuentes mal formadas", () => {
     i === 0 ? { ...w, sources: [{ type: "libro", ref: "   " }] } : w,
   );
   assert.equal(parseRouteProposal(emptyRef).ok, false);
+
+  const missingProposalSources = minimalProposal();
+  // @ts-expect-error sources de propuesta deliberadamente ausentes
+  delete missingProposalSources.sources;
+  const missing = parseRouteProposal(missingProposalSources);
+  assert.equal(missing.ok, false);
+  if (!missing.ok) assert.ok(missing.errors.some((e) => e.includes("sources")));
+
+  const badProposalSource = asRaw(minimalProposal(), { sources: [{ type: "libro", ref: " " }] });
+  assert.equal(parseRouteProposal(badProposalSource).ok, false);
 });
 
 test("AI-DATA.1 crea una ruta propia MIA-* conservando mandatory y distancia", () => {
@@ -190,7 +212,7 @@ test("AI-DATA.1 crear una ruta propia no toca rutas existentes", () => {
   assert.equal(fallback.name, "Propuesta IA");
 });
 
-test("AI-DATA.1 exporta GPX 1.1 con namespace y extensiones hn:", () => {
+test("AI-DATA.2 exporta GPX 1.1 con namespace y extensiones hn:", () => {
   const gpx = proposalToGpx(sampleProposal());
   assert.ok(gpx.includes('xmlns:hn="https://holisticnavigator.app/ns/1"'));
   assert.ok(gpx.includes('<hn:proposal version="1" op="derive" base="AN12">'));
@@ -201,6 +223,11 @@ test("AI-DATA.1 exporta GPX 1.1 con namespace y extensiones hn:", () => {
   assert.ok(gpx.includes("<hn:arrivalDeadline>2026-12-11T18:00:00Z</hn:arrivalDeadline>"));
   assert.ok(gpx.includes('maxWindKn="20"'));
   assert.ok(gpx.includes('from="2026-12-10T06:00:00Z"'));
+  assert.ok(gpx.includes('<hn:origin name="Salida" lat="-34.6" lon="-58.4"/>'));
+  assert.ok(gpx.includes('<hn:destination name="Llegada" lat="-35" lon="-57"/>'));
+  assert.ok(gpx.includes('<hn:source type="libro" ref="AN12" label="Derrotero Río de la Plata"/>'));
+  assert.ok(gpx.includes('<hn:source type="internet" ref="https://ejemplo.test/ruta"/>'));
+  assert.ok(gpx.includes("<hn:explanation>Ruta costera &lt;segura&gt; &amp; directa</hn:explanation>"));
   // Escape XML del nombre.
   assert.ok(gpx.includes("<name>Salida &amp; &lt;puerto&gt;</name>"));
 });
@@ -220,16 +247,20 @@ test("AI-DATA.1 GPX sin extensiones hn: nace con waypoints obligatorios", () => 
   assert.deepEqual(parsed.waypoints.map((w) => w.role), ["via", "via"]);
 });
 
-test("AI-DATA.1 round-trip proposalToGpx -> parseProposalGpx", () => {
+test("AI-DATA.2 round-trip proposalToGpx -> parseProposalGpx", () => {
   const proposal = sampleProposal();
   const back = parseProposalGpx(proposalToGpx(proposal));
   assert.ok(back !== null);
   assert.equal(back.op, proposal.op);
   assert.equal(back.base, proposal.base);
+  assert.deepEqual(back.origin, proposal.origin);
+  assert.deepEqual(back.destination, proposal.destination);
   assert.deepEqual(back.waypoints, proposal.waypoints);
   assert.equal(back.arrivalDeadline, proposal.arrivalDeadline);
   assert.deepEqual(back.constraints, proposal.constraints);
   assert.deepEqual(back.departureWindow, proposal.departureWindow);
+  assert.deepEqual(back.sources, proposal.sources);
+  assert.equal(back.explanation, proposal.explanation);
 });
 
 test("AI-DATA.1 ownRouteToGpx -> parseProposalGpx conserva mandatory", () => {

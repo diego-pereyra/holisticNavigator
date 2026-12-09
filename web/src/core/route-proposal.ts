@@ -60,6 +60,7 @@ export interface RouteProposal {
   arrivalDeadline?: string;
   waypoints: ProposalWaypoint[];
   constraints?: ProposalConstraints;
+  sources: ProposalSource[];
   explanation?: string;
 }
 
@@ -128,8 +129,8 @@ function readEndpoint(v: unknown, field: string, errors: string[]): ProposalEndp
   return { name: (v.name as string).trim(), lat: v.lat as number, lon: v.lon as number };
 }
 
-function readSource(v: unknown, index: number, errors: string[]): ProposalSource | null {
-  const where = `fuente ${index + 1}`;
+function readSource(v: unknown, index: number, errors: string[], context = "fuente"): ProposalSource | null {
+  const where = `${context} ${index + 1}`;
   if (!isRecord(v)) {
     errors.push(`${where}: debe ser un objeto`);
     return null;
@@ -151,6 +152,21 @@ function readSource(v: unknown, index: number, errors: string[]): ProposalSource
   const source: ProposalSource = { type: v.type as ProposalSourceType, ref: (v.ref as string).trim() };
   if (v.label !== undefined) source.label = v.label as string;
   return source;
+}
+
+function readSources(v: unknown, errors: string[], context = "fuente"): ProposalSource[] | null {
+  if (!Array.isArray(v)) {
+    errors.push(`${context}s: debe ser un arreglo`);
+    return null;
+  }
+  const sources: ProposalSource[] = [];
+  let ok = true;
+  v.forEach((s, i) => {
+    const parsed = readSource(s, i, errors, context);
+    if (parsed) sources.push(parsed);
+    else ok = false;
+  });
+  return ok ? sources : null;
 }
 
 function readWaypoint(v: unknown, index: number, errors: string[]): ProposalWaypoint | null {
@@ -180,18 +196,11 @@ function readWaypoint(v: unknown, index: number, errors: string[]): ProposalWayp
     errors.push(`${where}: mandatory debe ser booleano`);
     ok = false;
   }
-  const sources: ProposalSource[] = [];
+  let sources: ProposalSource[] | undefined;
   if (v.sources !== undefined) {
-    if (!Array.isArray(v.sources)) {
-      errors.push(`${where}: sources debe ser un arreglo`);
-      ok = false;
-    } else {
-      v.sources.forEach((s, i) => {
-        const parsed = readSource(s, i, errors);
-        if (parsed) sources.push(parsed);
-        else ok = false;
-      });
-    }
+    const parsedSources = readSources(v.sources, errors, "fuente");
+    if (parsedSources === null) ok = false;
+    else sources = parsedSources;
   }
   if (!ok) return null;
   const waypoint: ProposalWaypoint = {
@@ -201,7 +210,7 @@ function readWaypoint(v: unknown, index: number, errors: string[]): ProposalWayp
     role: v.role as WaypointRole,
     mandatory: v.mandatory as boolean,
   };
-  if (v.sources !== undefined) waypoint.sources = sources;
+  if (sources !== undefined) waypoint.sources = sources;
   return waypoint;
 }
 
@@ -305,15 +314,23 @@ export function parseRouteProposal(
     });
   }
 
+  let sources: ProposalSource[] | null = [];
+  if (raw.sources === undefined || raw.sources === null) {
+    errors.push("sources es obligatorio (puede ser [])");
+    sources = null;
+  } else {
+    sources = readSources(raw.sources, errors, "fuente de propuesta");
+  }
+
   let explanation: string | undefined;
   if (raw.explanation !== undefined && raw.explanation !== null) {
     if (typeof raw.explanation !== "string") errors.push("explanation debe ser texto");
     else explanation = raw.explanation;
   }
 
-  if (errors.length > 0) return { ok: false, errors };
+  if (errors.length > 0 || sources === null) return { ok: false, errors };
 
-  const proposal: RouteProposal = { version: 1, op: op as ProposalOp, base, waypoints };
+  const proposal: RouteProposal = { version: 1, op: op as ProposalOp, base, waypoints, sources };
   if (origin) proposal.origin = origin;
   if (destination) proposal.destination = destination;
   if (departureWindow) proposal.departureWindow = departureWindow;
@@ -368,6 +385,29 @@ function readNumberAttr(attrs: string, key: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+function endpointTag(tag: "origin" | "destination", endpoint?: ProposalEndpoint): string | null {
+  if (!endpoint) return null;
+  return `        <hn:${tag} name="${escapeXml(endpoint.name)}" lat="${endpoint.lat}" lon="${endpoint.lon}"/>`;
+}
+
+function parseEndpointTag(body: string, tag: "origin" | "destination", errors: string[]): ProposalEndpoint | undefined {
+  const m = new RegExp(`<hn:${tag}\\b([^>]*?)\\/?>(?:[\\s\\S]*?<\\/${tag}>)?`, "i").exec(body);
+  if (!m) return undefined;
+  const attrs = m[1] ?? "";
+  const name = readAttr(attrs, "name");
+  const lat = readNumberAttr(attrs, "lat");
+  const lon = readNumberAttr(attrs, "lon");
+  if (name === null || name.trim() === "" || lat === null || lon === null) {
+    errors.push(`${tag} inválido en GPX`);
+    return undefined;
+  }
+  if (lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+    errors.push(`${tag} fuera de rango en GPX`);
+    return undefined;
+  }
+  return { name: name.trim(), lat, lon };
+}
+
 export function proposalToGpx(proposal: RouteProposal): string {
   const parts: string[] = [];
   parts.push('<?xml version="1.0" encoding="UTF-8"?>');
@@ -409,6 +449,20 @@ export function proposalToGpx(proposal: RouteProposal): string {
       `        <hn:constraints${constraintAttrs.length > 0 ? " " + constraintAttrs.join(" ") : ""}/>`,
     );
   }
+  const originTag = endpointTag("origin", proposal.origin);
+  if (originTag) parts.push(originTag);
+  const destinationTag = endpointTag("destination", proposal.destination);
+  if (destinationTag) parts.push(destinationTag);
+  parts.push("        <hn:sources>");
+  for (const source of proposal.sources) {
+    const sourceAttrs = [`type="${escapeXml(source.type)}"`, `ref="${escapeXml(source.ref)}"`];
+    if (source.label !== undefined) sourceAttrs.push(`label="${escapeXml(source.label)}"`);
+    parts.push(`          <hn:source ${sourceAttrs.join(" ")}/>`);
+  }
+  parts.push("        </hn:sources>");
+  if (proposal.explanation !== undefined) {
+    parts.push(`        <hn:explanation>${escapeXml(proposal.explanation)}</hn:explanation>`);
+  }
   parts.push("      </hn:proposal>");
   parts.push("    </extensions>");
 
@@ -441,9 +495,13 @@ export function parseProposalGpx(xml: string): RouteProposal | null {
 
   let op: ProposalOp = "new";
   let base: string | null = null;
+  let origin: ProposalEndpoint | undefined;
+  let destination: ProposalEndpoint | undefined;
   let departureWindow: DepartureWindow | undefined;
   let arrivalDeadline: string | undefined;
   let constraints: ProposalConstraints | undefined;
+  const sources: ProposalSource[] = [];
+  let explanation: string | undefined;
 
   const prop = /<hn:proposal\b([^>]*?)(?:\/>|>([\s\S]*?)<\/hn:proposal>)/i.exec(body);
   if (prop) {
@@ -495,6 +553,27 @@ export function parseProposalGpx(xml: string): RouteProposal | null {
         constraints = parsed;
       }
     }
+
+    const endpointErrors: string[] = [];
+    origin = parseEndpointTag(children, "origin", endpointErrors);
+    destination = parseEndpointTag(children, "destination", endpointErrors);
+    if (endpointErrors.length > 0) return null;
+
+    const sourceRe = /<hn:source\b([^>]*?)\/?>/gi;
+    let sourceMatch: RegExpExecArray | null;
+    while ((sourceMatch = sourceRe.exec(children)) !== null) {
+      const sourceAttrs = sourceMatch[1] ?? "";
+      const typeRaw = readAttr(sourceAttrs, "type");
+      const ref = readAttr(sourceAttrs, "ref");
+      const label = readAttr(sourceAttrs, "label");
+      if (typeRaw === null || !isSourceType(typeRaw) || ref === null || ref.trim() === "") return null;
+      const source: ProposalSource = { type: typeRaw, ref: ref.trim() };
+      if (label !== null) source.label = label;
+      sources.push(source);
+    }
+
+    const explanationTag = /<hn:explanation>([\s\S]*?)<\/hn:explanation>/i.exec(children);
+    if (explanationTag) explanation = unescapeXml(explanationTag[1] ?? "");
   }
 
   const waypoints: ProposalWaypoint[] = [];
@@ -519,33 +598,36 @@ export function parseProposalGpx(xml: string): RouteProposal | null {
     const mandatory = mandatoryTag ? (mandatoryTag[1] ?? "").toLowerCase() === "true" : true;
 
     const roleTag = /<hn:role>([\s\S]*?)<\/hn:role>/i.exec(inner);
-    const roleRaw = roleTag ? unescapeXml(roleTag[1] ?? "").trim() : "";
-    const role: WaypointRole = isRole(roleRaw) ? roleRaw : "via";
+    const roleRaw = roleTag ? unescapeXml(roleTag[1] ?? "").trim() : "via";
+    const role = isRole(roleRaw) ? roleRaw : "via";
 
-    const sources: ProposalSource[] = [];
-    const sourceRe = /<hn:source\b([^>]*?)\/?>/gi;
-    let sourceMatch: RegExpExecArray | null;
-    while ((sourceMatch = sourceRe.exec(inner)) !== null) {
-      const sourceAttrs = sourceMatch[1] ?? "";
-      const type = readAttr(sourceAttrs, "type");
+    const waypointSources: ProposalSource[] = [];
+    const waypointSourceRe = /<hn:source\b([^>]*?)\/?>/gi;
+    let waypointSourceMatch: RegExpExecArray | null;
+    while ((waypointSourceMatch = waypointSourceRe.exec(inner)) !== null) {
+      const sourceAttrs = waypointSourceMatch[1] ?? "";
+      const typeRaw = readAttr(sourceAttrs, "type");
       const ref = readAttr(sourceAttrs, "ref");
-      if (!isSourceType(type) || ref === null || ref.trim() === "") continue;
-      const source: ProposalSource = { type, ref: ref.trim() };
       const label = readAttr(sourceAttrs, "label");
+      if (typeRaw === null || !isSourceType(typeRaw) || ref === null || ref.trim() === "") continue;
+      const source: ProposalSource = { type: typeRaw, ref: ref.trim() };
       if (label !== null) source.label = label;
-      sources.push(source);
+      waypointSources.push(source);
     }
 
     const waypoint: ProposalWaypoint = { name, lat, lon, role, mandatory };
-    if (sources.length > 0) waypoint.sources = sources;
+    if (waypointSources.length > 0) waypoint.sources = waypointSources;
     waypoints.push(waypoint);
   }
 
   if (waypoints.length < 2) return null;
 
-  const proposal: RouteProposal = { version: 1, op, base, waypoints };
+  const proposal: RouteProposal = { version: 1, op, base, waypoints, sources };
+  if (origin) proposal.origin = origin;
+  if (destination) proposal.destination = destination;
   if (departureWindow) proposal.departureWindow = departureWindow;
   if (arrivalDeadline !== undefined) proposal.arrivalDeadline = arrivalDeadline;
   if (constraints) proposal.constraints = constraints;
+  if (explanation !== undefined) proposal.explanation = explanation;
   return proposal;
 }
