@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { handleRequest } from "../src/index.ts";
+import { handleRequest, extractWorkersAiText } from "../src/index.ts";
 import type { Env } from "../src/env.d.ts";
-import { baseEnv, proposalRequest, validProposalJson } from "./helpers.ts";
+import { baseEnv, proposalRequest, validProposal, validProposalJson } from "./helpers.ts";
 
 const ALLOWED_ORIGIN = "http://localhost:8087";
 
@@ -61,6 +61,42 @@ test("reintenta una vez con el mismo proveedor si la salida no valida", async ()
   );
   assert.equal(response.status, 200);
   assert.equal(llamadas, 2);
+});
+
+test("Workers AI: acepta respuesta estilo chat completion con response objeto", async () => {
+  const response = await handleRequest(
+    proposalRequest({ message: "ir a Mar del Plata" }),
+    baseEnv({
+      AI: {
+        run: async () => ({
+          object: "chat.completion",
+          choices: [{ message: { role: "assistant", content: validProposalJson() } }],
+          response: validProposal(),
+        }),
+      },
+    }),
+  );
+  assert.equal(response.status, 200);
+  const body = (await response.json()) as Record<string, unknown>;
+  assert.equal(body.provider, "workers-ai");
+  const proposal = body.proposal as Record<string, unknown>;
+  assert.equal(proposal.version, 1);
+  assert.ok(Array.isArray(proposal.sources));
+});
+
+test("extractWorkersAiText normaliza las formas reales del modelo", () => {
+  assert.equal(extractWorkersAiText("texto"), "texto");
+  assert.equal(extractWorkersAiText({ response: "texto" }), "texto");
+  assert.equal(extractWorkersAiText({ response: { a: 1 } }), JSON.stringify({ a: 1 }));
+  assert.equal(
+    extractWorkersAiText({ choices: [{ message: { content: '{"x":1}' } }] }),
+    '{"x":1}',
+  );
+  assert.equal(
+    extractWorkersAiText({ choices: [{ message: { content: { x: 1 } } }] }),
+    JSON.stringify({ x: 1 }),
+  );
+  assert.throws(() => extractWorkersAiText({}), /vacía/);
 });
 
 test("fallback a NIM si Workers AI falla", async () => {

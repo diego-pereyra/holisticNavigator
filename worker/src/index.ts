@@ -146,8 +146,28 @@ async function runWorkersAi(messages: ModelMessage[], env: Env): Promise<string>
     WORKERS_AI_TIMEOUT_MS,
   );
 
+  return extractWorkersAiText(result);
+}
+
+export function extractWorkersAiText(result: unknown): string {
   if (typeof result === "string") return result;
-  if (isRecord(result) && typeof result.response === "string") return result.response;
+  if (!isRecord(result)) throw new Error("el proveedor devolvió una respuesta vacía");
+
+  // Formato estilo chat completion: choices[0].message.content.
+  if (Array.isArray(result.choices)) {
+    const choice = result.choices[0];
+    if (isRecord(choice) && isRecord(choice.message)) {
+      const content = choice.message.content;
+      if (typeof content === "string" && content.trim() !== "") return content;
+      if (isRecord(content)) return JSON.stringify(content);
+    }
+  }
+
+  // Formato texto/JSON directo en `response` (string u objeto ya parseado).
+  const response = result.response;
+  if (typeof response === "string" && response.trim() !== "") return response;
+  if (isRecord(response) || Array.isArray(response)) return JSON.stringify(response);
+
   throw new Error("el proveedor devolvió una respuesta vacía");
 }
 

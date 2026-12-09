@@ -42,33 +42,34 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Diagnóstico de credenciales Cloudflare
+      - name: Verificar acceso a Cloudflare
         shell: bash
         run: |
           set -uo pipefail
           if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
-            echo "::error title=Token faltante::CLOUDFLARE_API_TOKEN no está configurado."
+            echo "::error title=Token faltante::CLOUDFLARE_API_TOKEN no está configurado en el repositorio."
             exit 1
           fi
           if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
-            echo "::error title=Cuenta faltante::CLOUDFLARE_ACCOUNT_ID no está configurado."
+            echo "::error title=Cuenta faltante::CLOUDFLARE_ACCOUNT_ID no está configurado en el repositorio."
             exit 1
           fi
-          echo "sha256(CLOUDFLARE_ACCOUNT_ID)=$(printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | sha256sum | awk '{print $1}')"
-          echo "longitud token=${#CLOUDFLARE_API_TOKEN}"
-          echo "--- verificar token (GET /user/tokens/verify) ---"
-          curl -s -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
-            "https://api.cloudflare.com/client/v4/user/tokens/verify" | head -c 600; echo
-          echo "--- acceso a la cuenta (GET /accounts/\$ID) ---"
-          curl -s -o /tmp/acct.json -w "HTTP %{http_code}\n" \
+          verify="$(curl -s -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            "https://api.cloudflare.com/client/v4/user/tokens/verify")"
+          token_status="$(printf '%s' "$verify" | grep -o '"status":"[a-z]*"' | head -n1 | cut -d'"' -f4 || true)"
+          echo "Estado del token: ${token_status:-desconocido}"
+          if [ "${token_status:-}" != "active" ]; then
+            echo "::error title=Token inválido::CLOUDFLARE_API_TOKEN no está activo (revisá si venció o se revocó)."
+            exit 1
+          fi
+          account_code="$(curl -s -o /dev/null -w '%{http_code}' \
             -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
-            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}"
-          head -c 600 /tmp/acct.json 2>/dev/null; echo
-          echo "--- acceso al script hn-ai (GET .../workers/scripts/hn-ai) ---"
-          curl -s -o /tmp/script.json -w "HTTP %{http_code}\n" \
-            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
-            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/scripts/hn-ai"
-          head -c 600 /tmp/script.json 2>/dev/null; echo
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}")"
+          echo "Acceso a la cuenta: HTTP ${account_code}"
+          if [ "$account_code" != "200" ]; then
+            echo "::error title=Cuenta inaccesible::CLOUDFLARE_API_TOKEN no puede acceder a CLOUDFLARE_ACCOUNT_ID (HTTP ${account_code}). Revisá que la cuenta sea la correcta."
+            exit 1
+          fi
       - name: Cargar secreto NVIDIA NIM
         shell: bash
         run: |
@@ -90,6 +91,9 @@ jobs:
           output="$(printf '%s\n' "$NVIDIA_NIM_API_KEY" | npx --yes wrangler@4.172.1 secret put NVIDIA_NIM_API_KEY --name hn-ai --config worker/wrangler.toml 2>&1)" && code=0 || code=$?
           if [ "$code" -ne 0 ]; then
             echo "::error title=wrangler secret put falló::$(sanitize "$output")"
+            if printf '%s' "$output" | grep -qi "No access to the specified resource"; then
+              echo "::error title=Permiso de escritura faltante::El API Token de Cloudflare (CLOUDFLARE_API_TOKEN) es válido y puede leer el Worker pero no escribirlo. Regeneralo con el permiso 'Workers Scripts:Edit' para esta cuenta, sin restringir recursos que excluyan a 'hn-ai', y actualizá el secreto CLOUDFLARE_API_TOKEN en GitHub."
+            fi
             exit "$code"
           fi
           echo "Secreto NVIDIA_NIM_API_KEY cargado."
@@ -107,5 +111,18 @@ jobs:
           printf '%s\n' "$output"
           if [ "$code" -ne 0 ]; then
             echo "::error title=wrangler deploy falló::$(sanitize "$output")"
+            if printf '%s' "$output" | grep -qi "No access to the specified resource"; then
+              echo "::error title=Permiso de escritura faltante::El API Token de Cloudflare (CLOUDFLARE_API_TOKEN) es válido pero no puede desplegar. Regeneralo con el permiso 'Workers Scripts:Edit' para esta cuenta."
+            fi
             exit "$code"
+          fi
+      - name: Verificar /health con NIM activo
+        shell: bash
+        run: |
+          set -uo pipefail
+          body="$(curl -s --max-time 20 https://hn-ai.cerca-shopping.workers.dev/health)"
+          echo "$body"
+          if ! printf '%s' "$body" | grep -q '"nim":true'; then
+            echo "::error title=NIM inactivo::/health no reporta providers.nim=true después de cargar el secreto."
+            exit 1
           fi
