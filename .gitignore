@@ -55,3 +55,7 @@ e2e-screenshots/
 # --- Cookies de sesión IG (nunca commitear) ---
 ig-cookies.json
 sponsors/IG/posteos/**/ig-cookies.json
+
+# --- Worker IA (AI-BE.1): secretos locales y artefactos de wrangler ---
+worker/.dev.vars
+worker/.wrangler/

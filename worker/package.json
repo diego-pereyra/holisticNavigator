@@ -1,0 +1,10 @@
+{
+  "name": "hn-ai",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Worker sin estado de Holistic Navigator: Workers AI primario y NVIDIA NIM secundario",
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  }
+}

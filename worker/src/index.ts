@@ -1,0 +1,471 @@
+// AI-BE.1 — Worker `hn-ai`: recibe consulta + evidencia, elige proveedor
+// (Workers AI primario, NVIDIA NIM secundario), valida la salida con el mismo
+// contrato RouteProposal v1 del front y devuelve la propuesta. Sin estado.
+import type { RouteProposal } from "../../web/src/core/route-proposal.ts";
+import { buildMessages, type ModelMessage } from "./prompt.ts";
+import { parseModelProposal } from "./parse.ts";
+import type { Env, Evidence, EvidenceType, ProposalInput } from "./env.d.ts";
+
+const MAX_BODY_BYTES = 64 * 1024;
+const MAX_MESSAGE_CHARS = 4000;
+const MAX_EVIDENCE_ITEMS = 20;
+const MAX_REF_CHARS = 200;
+const MAX_LABEL_CHARS = 200;
+const MAX_EXCERPT_CHARS = 4000;
+const WORKERS_AI_TIMEOUT_MS = 20_000;
+const NIM_TIMEOUT_MS = 25_000;
+
+const EVIDENCE_TYPES: readonly EvidenceType[] = [
+  "libro",
+  "catalogo",
+  "internet",
+  "pronostico",
+  "polar",
+];
+
+export type ValidationResult =
+  | { ok: true; value: ProposalInput }
+  | { ok: false; error: string };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isEvidenceType(value: unknown): value is EvidenceType {
+  return typeof value === "string" && (EVIDENCE_TYPES as readonly string[]).includes(value);
+}
+
+export function validateInput(raw: unknown): ValidationResult {
+  if (!isRecord(raw)) return { ok: false, error: "el cuerpo debe ser un objeto JSON" };
+
+  const message = raw.message;
+  if (typeof message !== "string") {
+    return { ok: false, error: "la consulta es obligatoria" };
+  }
+  if (message.length > MAX_MESSAGE_CHARS) {
+    return { ok: false, error: "la consulta supera los 4000 caracteres" };
+  }
+  if (message.trim() === "") {
+    return { ok: false, error: "la consulta está vacía" };
+  }
+
+  let context: Record<string, unknown> | undefined;
+  if (raw.context !== undefined && raw.context !== null) {
+    if (!isRecord(raw.context)) {
+      return { ok: false, error: "el contexto debe ser un objeto" };
+    }
+    context = raw.context;
+  }
+
+  const evidence: Evidence[] = [];
+  if (raw.evidence !== undefined && raw.evidence !== null) {
+    if (!Array.isArray(raw.evidence)) {
+      return { ok: false, error: "la evidencia debe ser un arreglo" };
+    }
+    if (raw.evidence.length > MAX_EVIDENCE_ITEMS) {
+      return { ok: false, error: "la evidencia supera los 20 ítems" };
+    }
+    for (let index = 0; index < raw.evidence.length; index++) {
+      const item = raw.evidence[index];
+      const where = `la evidencia ${index + 1}`;
+      if (!isRecord(item)) return { ok: false, error: `${where} debe ser un objeto` };
+      if (!isEvidenceType(item.type)) {
+        return { ok: false, error: `${where} tiene un type inválido` };
+      }
+      if (typeof item.ref !== "string") {
+        return { ok: false, error: `${where} necesita un ref` };
+      }
+      const ref = item.ref.trim();
+      if (ref.length < 1 || ref.length > MAX_REF_CHARS) {
+        return { ok: false, error: `${where} tiene un ref inválido` };
+      }
+      let label: string | undefined;
+      if (item.label !== undefined) {
+        if (typeof item.label !== "string" || item.label.length > MAX_LABEL_CHARS) {
+          return { ok: false, error: `${where} tiene un label inválido` };
+        }
+        label = item.label;
+      }
+      let excerpt: string | undefined;
+      if (item.excerpt !== undefined) {
+        if (typeof item.excerpt !== "string" || item.excerpt.length > MAX_EXCERPT_CHARS) {
+          return { ok: false, error: `${where} tiene un excerpt inválido` };
+        }
+        excerpt = item.excerpt;
+      }
+      const parsed: Evidence = { type: item.type, ref };
+      if (label !== undefined) parsed.label = label;
+      if (excerpt !== undefined) parsed.excerpt = excerpt;
+      evidence.push(parsed);
+    }
+  }
+
+  const value: ProposalInput = { message: message.trim() };
+  if (context !== undefined) value.context = context;
+  if (evidence.length > 0) value.evidence = evidence;
+  return { ok: true, value };
+}
+
+class TimeoutError extends Error {
+  constructor() {
+    super("timeout");
+    this.name = "TimeoutError";
+  }
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new TimeoutError()), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+export type ProviderFn = (messages: ModelMessage[], env: Env) => Promise<string>;
+
+export interface ProviderDeps {
+  workersAi?: ProviderFn;
+  nim?: ProviderFn;
+}
+
+async function runWorkersAi(messages: ModelMessage[], env: Env): Promise<string> {
+  const result = await withTimeout(
+    env.AI.run(env.WORKERS_AI_MODEL, {
+      messages,
+      temperature: 0.2,
+      max_tokens: 2048,
+    }),
+    WORKERS_AI_TIMEOUT_MS,
+  );
+
+  if (typeof result === "string") return result;
+  if (isRecord(result) && typeof result.response === "string") return result.response;
+  throw new Error("el proveedor devolvió una respuesta vacía");
+}
+
+async function runNim(messages: ModelMessage[], env: Env): Promise<string> {
+  const key = env.NVIDIA_NIM_API_KEY;
+  if (key === undefined || key.trim() === "") {
+    throw new Error("el proveedor no está configurado");
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), NIM_TIMEOUT_MS);
+  try {
+    const base = env.NIM_BASE_URL.replace(/\/+$/, "");
+    const response = await fetch(`${base}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${key}`,
+      },
+      body: JSON.stringify({
+        model: env.NIM_MODEL,
+        messages,
+        temperature: 0.2,
+        max_tokens: 2048,
+        response_format: { type: "json_object" },
+      }),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) throw new Error("el proveedor respondió con error");
+
+    const data: unknown = await response.json();
+    if (!isRecord(data) || !Array.isArray(data.choices)) {
+      throw new Error("el proveedor devolvió una respuesta inválida");
+    }
+    const choice = data.choices[0];
+    const content =
+      isRecord(choice) && isRecord(choice.message) ? choice.message.content : undefined;
+    if (typeof content !== "string") {
+      throw new Error("el proveedor devolvió una respuesta vacía");
+    }
+    return content;
+  } catch (error) {
+    if (controller.signal.aborted) throw new TimeoutError();
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function correctionMessages(messages: ModelMessage[], previous: string): ModelMessage[] {
+  return [
+    ...messages,
+    { role: "assistant", content: previous },
+    {
+      role: "user",
+      content:
+        "La respuesta anterior no es un RouteProposal v1 válido. Devolvé únicamente el JSON corregido, sin markdown ni texto adicional, respetando el esquema.",
+    },
+  ];
+}
+
+interface GenerationOk {
+  ok: true;
+  proposal: RouteProposal;
+  provider: "workers-ai" | "nim";
+  model: string;
+  warnings: string[];
+}
+
+interface GenerationFailure {
+  ok: false;
+  timedOut: boolean;
+}
+
+async function generate(
+  input: ProposalInput,
+  env: Env,
+  deps: ProviderDeps,
+): Promise<GenerationOk | GenerationFailure> {
+  const evidence: Evidence[] = input.evidence ?? [];
+  const providers = [
+    {
+      name: "workers-ai" as const,
+      model: env.WORKERS_AI_MODEL,
+      run: deps.workersAi ?? runWorkersAi,
+      enabled: true,
+    },
+    {
+      name: "nim" as const,
+      model: env.NIM_MODEL,
+      run: deps.nim ?? runNim,
+      enabled: typeof env.NVIDIA_NIM_API_KEY === "string" && env.NVIDIA_NIM_API_KEY.trim() !== "",
+    },
+  ];
+
+  let lastTimedOut = false;
+
+  for (const provider of providers) {
+    if (!provider.enabled) continue;
+    let messages = buildMessages(input);
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let text: string;
+      try {
+        text = await provider.run(messages, env);
+        lastTimedOut = false;
+      } catch (error) {
+        lastTimedOut = error instanceof TimeoutError;
+        break;
+      }
+
+      const parsed = parseModelProposal(text, evidence);
+      if (parsed.ok) {
+        return {
+          ok: true,
+          proposal: parsed.proposal,
+          provider: provider.name,
+          model: provider.model,
+          warnings: parsed.warnings,
+        };
+      }
+
+      messages = correctionMessages(messages, text);
+      lastTimedOut = false;
+    }
+  }
+
+  return { ok: false, timedOut: lastTimedOut };
+}
+
+function parseAllowedOrigins(value: string | undefined): Set<string> {
+  if (typeof value !== "string") return new Set();
+  return new Set(
+    value
+      .split(",")
+      .map((origin) => origin.trim())
+      .filter((origin) => origin !== ""),
+  );
+}
+
+function baseCorsHeaders(origin: string | null, allowed: Set<string>): Headers {
+  const headers = new Headers();
+  headers.set("Vary", "Origin");
+  if (origin !== null && allowed.has(origin)) {
+    headers.set("Access-Control-Allow-Origin", origin);
+  }
+  return headers;
+}
+
+function jsonResponse(body: unknown, status: number, headers: Headers): Response {
+  const out = new Headers(headers);
+  out.set("Content-Type", "application/json; charset=utf-8");
+  return new Response(JSON.stringify(body), { status, headers: out });
+}
+
+function jsonError(status: number, code: string, message: string, headers: Headers): Response {
+  return jsonResponse({ error: code, message }, status, headers);
+}
+
+async function hashIp(ip: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip));
+  return [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function withinRateLimit(
+  request: Request,
+  env: Env,
+  warnings: string[],
+): Promise<boolean> {
+  const limiter = env.AI_RATE_LIMITER;
+  if (limiter === undefined) {
+    warnings.push("sin límite de consultas");
+    return true;
+  }
+
+  const ip = request.headers.get("cf-connecting-ip");
+  if (ip === null || ip.trim() === "") return true;
+
+  try {
+    const key = await hashIp(ip);
+    const result = await limiter.limit({ key });
+    return result.success !== false;
+  } catch {
+    warnings.push("sin límite de consultas");
+    return true;
+  }
+}
+
+async function handleProposal(
+  request: Request,
+  env: Env,
+  deps: ProviderDeps,
+  headers: Headers,
+): Promise<Response> {
+  const declaredLength = request.headers.get("content-length");
+  if (declaredLength !== null && Number(declaredLength) > MAX_BODY_BYTES) {
+    return jsonError(413, "payload_too_large", "La consulta es demasiado grande.", headers);
+  }
+
+  let buffer: ArrayBuffer;
+  try {
+    buffer = await request.arrayBuffer();
+  } catch {
+    return jsonError(400, "invalid_request", "No se pudo leer la consulta.", headers);
+  }
+
+  if (buffer.byteLength > MAX_BODY_BYTES) {
+    return jsonError(413, "payload_too_large", "La consulta es demasiado grande.", headers);
+  }
+  if (buffer.byteLength === 0) {
+    return jsonError(400, "invalid_request", "La consulta está vacía.", headers);
+  }
+
+  let raw: unknown;
+  try {
+    raw = JSON.parse(new TextDecoder().decode(buffer));
+  } catch {
+    return jsonError(400, "invalid_request", "El cuerpo no es JSON válido.", headers);
+  }
+
+  const validation = validateInput(raw);
+  if (!validation.ok) {
+    return jsonError(400, "invalid_request", validation.error, headers);
+  }
+
+  const warnings: string[] = [];
+  const allowed = await withinRateLimit(request, env, warnings);
+  if (!allowed) {
+    return jsonError(
+      429,
+      "rate_limited",
+      "Hiciste muchas consultas seguidas; esperá un momento y volvé a intentar.",
+      headers,
+    );
+  }
+
+  const generated = await generate(validation.value, env, deps);
+  if (!generated.ok) {
+    if (generated.timedOut) {
+      return jsonError(
+        504,
+        "timeout",
+        "El servicio de IA tardó demasiado. Probá de nuevo en un momento.",
+        headers,
+      );
+    }
+    return jsonError(
+      502,
+      "provider_unavailable",
+      "El servicio de IA no está disponible en este momento.",
+      headers,
+    );
+  }
+
+  return jsonResponse(
+    {
+      proposal: generated.proposal,
+      provider: generated.provider,
+      model: generated.model,
+      warnings: [...warnings, ...generated.warnings],
+    },
+    200,
+    headers,
+  );
+}
+
+export async function handleRequest(
+  request: Request,
+  env: Env,
+  deps: ProviderDeps = {},
+): Promise<Response> {
+  const origin = request.headers.get("Origin");
+  const allowed = parseAllowedOrigins(env.ALLOWED_ORIGINS);
+  const headers = baseCorsHeaders(origin, allowed);
+
+  if (origin !== null && !allowed.has(origin)) {
+    return jsonError(403, "forbidden", "Origen no permitido.", headers);
+  }
+
+  if (request.method === "OPTIONS") {
+    headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    headers.set("Access-Control-Allow-Headers", "Content-Type");
+    headers.set("Access-Control-Max-Age", "86400");
+    return new Response(null, { status: 204, headers });
+  }
+
+  const url = new URL(request.url);
+
+  if (request.method === "GET" && url.pathname === "/health") {
+    return jsonResponse(
+      {
+        ok: true,
+        service: "hn-ai",
+        contract: 1,
+        providers: {
+          workersAi: true,
+          nim:
+            typeof env.NVIDIA_NIM_API_KEY === "string" &&
+            env.NVIDIA_NIM_API_KEY.trim() !== "",
+        },
+      },
+      200,
+      headers,
+    );
+  }
+
+  if (request.method === "POST" && url.pathname === "/v1/proposal") {
+    return handleProposal(request, env, deps, headers);
+  }
+
+  return jsonError(404, "not_found", "Recurso no encontrado.", headers);
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    return handleRequest(request, env);
+  },
+};
