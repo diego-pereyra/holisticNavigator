@@ -3,21 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Arquitectura IA · mapa animado</title>
+  <title>Arquitectura IA · mapa por límites reales</title>
   <style>
     :root {
       color-scheme: dark;
       --ocean: #07111d;
       --panel: #0c1927;
-      --panel-2: #102235;
       --line: #22384e;
       --ink: #eaf3f4;
       --muted: #93a9b8;
-      --ia: #4fc3f7;
+      --nav: #80cbc4;
       --worker: #00e676;
-      --front: #80cbc4;
-      --data: #b388ff;
-      --web: #ff8f00;
+      --ia: #4fc3f7;
+      --nim: #ff8f00;
+      --web: #b388ff;
       --action: #ffcc80;
       --alarm: #ff6b7a;
       --deploy: #ffd166;
@@ -28,8 +27,8 @@
     body {
       margin: 0;
       background:
-        radial-gradient(circle at 12% 0%, rgba(79, 195, 247, 0.11), transparent 34rem),
-        radial-gradient(circle at 95% 92%, rgba(179, 136, 255, 0.10), transparent 30rem),
+        radial-gradient(circle at 12% 0%, rgba(128, 203, 196, 0.10), transparent 34rem),
+        radial-gradient(circle at 95% 92%, rgba(79, 195, 247, 0.08), transparent 30rem),
         linear-gradient(180deg, #06101a, var(--ocean));
       color: var(--ink);
       font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -37,9 +36,9 @@
     button { font: inherit; }
     .wrap { width: min(1760px, 100%); margin: 0 auto; padding: 22px clamp(14px, 2.5vw, 34px) 30px; }
     header { display: flex; align-items: end; justify-content: space-between; gap: 24px; margin-bottom: 18px; }
-    .kicker { margin: 0 0 4px; color: var(--ia); font-size: 12px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; }
+    .kicker { margin: 0 0 4px; color: var(--nav); font-size: 12px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; }
     h1 { margin: 0; font-size: clamp(24px, 3vw, 42px); line-height: 1.02; letter-spacing: -0.03em; }
-    .subtitle { max-width: 84ch; margin: 8px 0 0; color: var(--muted); font-size: 14px; line-height: 1.55; }
+    .subtitle { max-width: 92ch; margin: 8px 0 0; color: var(--muted); font-size: 14px; line-height: 1.55; }
     .controls { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; min-width: 320px; }
     .btn {
       min-height: 44px; min-width: 44px; border: 1px solid var(--line); border-radius: 12px; padding: 0 14px;
@@ -54,35 +53,39 @@
     .card { border: 1px solid var(--line); border-radius: 22px; background: linear-gradient(180deg, rgba(16, 34, 53, 0.88), rgba(8, 18, 30, 0.96)); box-shadow: var(--shadow); }
     .diagram-card { min-width: 0; padding: 14px; position: relative; overflow: hidden; }
     .diagram-top { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 2px 4px 12px; }
-    .status-chip { display: inline-flex; gap: 8px; align-items: center; min-height: 32px; border: 1px solid rgba(79,195,247,0.28); border-radius: 999px; padding: 0 12px; background: rgba(79,195,247,0.08); color: #c8e9f5; font-size: 12px; font-weight: 700; }
-    .status-chip::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ia); box-shadow: 0 0 0 4px rgba(79,195,247,0.12); }
+    .status-chip { display: inline-flex; gap: 8px; align-items: center; min-height: 32px; border: 1px solid rgba(128,203,196,0.28); border-radius: 999px; padding: 0 12px; background: rgba(128,203,196,0.08); color: #c8ece8; font-size: 12px; font-weight: 700; }
+    .status-chip::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--nav); box-shadow: 0 0 0 4px rgba(128,203,196,0.12); }
     .legend { display: flex; flex-wrap: wrap; gap: 12px; color: var(--muted); font-size: 11px; font-weight: 700; }
     .legend span { display: inline-flex; align-items: center; gap: 6px; }
     .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 
     .canvas { overflow: auto; overscroll-behavior: contain; border-radius: 14px; background: linear-gradient(rgba(79, 195, 247, 0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(79, 195, 247, 0.03) 1px, transparent 1px), rgba(4, 12, 21, 0.7); background-size: 36px 36px; }
-    svg#arch { display: block; width: 100%; min-width: 1120px; height: auto; }
-    .layer { fill: rgba(255,255,255,0.018); stroke: rgba(147,169,184,0.24); stroke-width: 1; }
-    .layer-label { fill: #9fb4c2; font-size: 11px; font-weight: 800; letter-spacing: 0.11em; text-transform: uppercase; }
+    svg#arch { display: block; width: 100%; min-width: 860px; height: auto; }
+
+    .box { fill: rgba(255,255,255,0.018); stroke-width: 1.4; }
+    .box-label { font-size: 12px; font-weight: 800; letter-spacing: 0.11em; text-transform: uppercase; }
+    .box-sub { font-size: 10px; font-weight: 600; fill: #9fb4c2; }
+
     .node { transition: opacity 220ms ease; }
-    .node-box { fill: #0b1b2a; stroke: var(--tint); stroke-opacity: 0.45; stroke-width: 1.3; }
+    .node-box { fill: #0b1b2a; stroke: var(--tint); stroke-opacity: 0.5; stroke-width: 1.2; }
     .node-bar { fill: var(--tint); opacity: 0.75; }
-    .node-title { fill: var(--ink); font-size: 13px; font-weight: 800; }
-    .node-title.compact { font-size: 11px; }
-    .node-sub { fill: #b7c8d2; font-size: 10px; font-weight: 600; }
-    .node-note { fill: #8ea4b3; font-size: 9px; font-weight: 700; letter-spacing: 0.02em; }
+    .node-title { fill: var(--ink); font-size: 12px; font-weight: 800; }
+    .node-title.compact { font-size: 10.5px; }
+    .node-sub { fill: #b7c8d2; font-size: 9.5px; font-weight: 600; }
+    .node-note { fill: #8ea4b3; font-size: 8.8px; font-weight: 700; letter-spacing: 0.01em; }
     .node.active .node-box { stroke-opacity: 1; filter: url(#glow); }
     .node.active .node-bar { opacity: 1; }
-    svg.has-focus .node:not(.active):not(.always) { opacity: 0.35; }
+    svg.has-focus .node:not(.active):not(.always) { opacity: 0.32; }
+
     .flow-path { fill: none; stroke: var(--msg); stroke-width: 1.6; stroke-opacity: 0.16; stroke-linecap: round; transition: stroke-opacity 220ms ease, stroke-width 220ms ease; }
     .flow-path.active { stroke-opacity: 0.98; stroke-width: 2.6; filter: url(#glow); }
-    .flow-label { fill: #d8e8ee; font-size: 10.5px; font-weight: 700; paint-order: stroke; stroke: #07111d; stroke-width: 5px; stroke-linejoin: round; opacity: 0.28; transition: opacity 220ms ease; }
+    .flow-label { fill: #d8e8ee; font-size: 10px; font-weight: 700; paint-order: stroke; stroke: #07111d; stroke-width: 5px; stroke-linejoin: round; opacity: 0.28; transition: opacity 220ms ease; }
     .flow-label.active { opacity: 1; fill: #ffffff; }
     .packet { fill: var(--msg); opacity: 0; filter: url(#glow); }
     .deploy-path { stroke-dasharray: 7 7; }
 
     .step-panel { display: flex; flex-direction: column; min-height: 0; padding: 18px; }
-    .step-count { color: var(--ia); font-size: 11px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; }
+    .step-count { color: var(--nav); font-size: 11px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; }
     .step-panel h2 { margin: 8px 0 8px; font-size: clamp(21px, 2vw, 30px); line-height: 1.06; letter-spacing: -0.02em; }
     .step-body { margin: 0; color: #c7d8df; font-size: 14px; line-height: 1.55; }
     .invariant { margin-top: 14px; border-left: 3px solid var(--action); border-radius: 0 12px 12px 0; padding: 10px 12px; background: rgba(255, 204, 128, 0.08); color: #f6dfbb; font-size: 12px; line-height: 1.45; font-weight: 650; }
@@ -90,9 +93,9 @@
     .signal { border: 1px solid var(--line); border-radius: 999px; padding: 5px 9px; background: rgba(255,255,255,0.03); color: #c4d6de; font-size: 10.5px; font-weight: 750; }
     .timeline { display: grid; gap: 10px; margin-top: 16px; }
     .rail { height: 5px; overflow: hidden; border-radius: 999px; background: #15283c; }
-    .rail span { display: block; width: 100%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--ia), var(--worker)); transform-origin: left; transform: scaleX(var(--progress, 0.09)); transition: transform 260ms ease; }
+    .rail span { display: block; width: 100%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--nav), var(--ia)); transform-origin: left; transform: scaleX(var(--progress, 0.09)); transition: transform 260ms ease; }
     .dots { display: flex; flex-wrap: wrap; gap: 6px; }
-    .dot-btn { width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 50%; padding: 0; background: transparent; color: var(--muted); font-size: 10px; font-weight: 800; cursor: pointer; }
+    .dot-btn { width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 50%; padding: 0; background: transparent; color: var(--muted); font-size: 11px; font-weight: 800; cursor: pointer; }
     .dot-btn.on { border-color: var(--ia); background: var(--ia); color: #06121d; }
     .speed-row { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; font-weight: 700; }
     .speed-row input { width: 100%; accent-color: var(--ia); }
@@ -122,7 +125,7 @@
     body.offline .offline-banner { display: flex; }
     body.offline .node[data-group="ia"] { opacity: 0.16; }
     body.offline .status-chip::before { background: var(--alarm); box-shadow: 0 0 0 4px rgba(255, 107, 122, 0.14); }
-    body.offline .status-chip { border-color: rgba(255,107,122,0.35); color: #ffd7dc; }
+    body.offline .status-chip { border-color: rgba(255,107,122,0.35); color: #ffd7dc; background: rgba(255,107,122,0.08); }
 
     @media (max-width: 1180px) {
       header { align-items: start; flex-direction: column; }
@@ -138,7 +141,7 @@
       .step-panel { padding: 15px; }
       .controls .btn { flex: 1 1 calc(50% - 8px); }
       .fact { grid-template-columns: 1fr; gap: 2px; }
-      svg#arch { min-width: 980px; }
+      svg#arch { min-width: 760px; }
     }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
@@ -149,13 +152,12 @@
   <div class="wrap">
     <header>
       <div>
-        <p class="kicker">Arquitectura de la capa IA</p>
-        <h1>El mapa muestra quién hace qué. El front sigue mandando.</h1>
+        <p class="kicker">Arquitectura IA · límites reales de ejecución</p>
+        <h1>Cuatro cajas de ejecución. El navegador manda.</h1>
         <p class="subtitle">
-          El front conserva libro, catálogo, polar y pronóstico como datos locales, y el motor de ruteo vive en el front.
-          La consola IA solo propone con contexto de solo lectura. El Worker no tiene copia del libro/catálogo ni calcula
-          ruteo: consulta Internet y usa un paquete de evidencia acotado que envía la consola. La respuesta vuelve con
-          citas separadas y una intención tipada; el motor del front crea una ruta nueva solo después de confirmación.
+          El navegador contiene front, consola IA, motor de ruteo y datos locales: es el único que calcula rutas y aplica cambios, incluso sin red.
+          El Worker en Cloudflare es un endpoint sin estado que valida, aplica límite de uso, elige proveedor y consulta Internet; no calcula ruteo ni tiene copia del libro/catálogo.
+          Los proveedores de IA solo recomiendan. Internet es fuente viva consultada por el Worker. El deploy corre por un carril separado.
         </p>
       </div>
       <div class="controls" aria-label="Controles del mapa de arquitectura">
@@ -170,20 +172,20 @@
     <main class="layout">
       <section class="diagram-card card" aria-label="Mapa animado de arquitectura">
         <div class="diagram-top">
-          <span class="status-chip" id="status-chip">Con Internet · front base operativo · IA disponible</span>
+          <span class="status-chip" id="status-chip">Con Internet · navegador operativo · IA disponible</span>
           <div class="legend" aria-hidden="true">
             <span style="color:var(--ia)"><i class="dot"></i>consulta IA</span>
             <span style="color:var(--worker)"><i class="dot"></i>Worker/validación</span>
-            <span style="color:var(--data)"><i class="dot"></i>citas / evidencia</span>
+            <span style="color:var(--web)"><i class="dot"></i>evidencia/citas</span>
             <span style="color:var(--action)"><i class="dot"></i>confirmación/acción</span>
             <span style="color:var(--deploy)"><i class="dot"></i>despliegue</span>
           </div>
         </div>
 
         <div class="canvas">
-          <svg id="arch" viewBox="0 0 1380 860" role="img" aria-labelledby="arch-title arch-desc">
-            <title id="arch-title">Arquitectura de la capa IA de Holistic Navigator</title>
-            <desc id="arch-desc">Mapa con front base y fuentes locales (libro, catálogo, polar y pronóstico), consola IA, Worker en Cloudflare, Workers AI primario, NVIDIA NIM secundario, Internet como fuente viva del Worker, motor de ruteo en el front y carril de despliegue por GitHub Actions.</desc>
+          <svg id="arch" viewBox="0 0 980 1120" role="img" aria-labelledby="arch-title arch-desc">
+            <title id="arch-title">Arquitectura IA de Holistic Navigator por límites reales de ejecución</title>
+            <desc id="arch-desc">Cuatro cajas de ejecución: Navegador (cliente) con front, consola IA, motor de ruteo y datos locales; Cloudflare Worker sin estado; Proveedores de IA (Workers AI primario y NVIDIA NIM secundario); Internet como fuente viva consultada por el Worker. Carril de deploy separado con GitHub Actions, build/test y Cloudflare Pages más Worker.</desc>
             <defs>
               <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
                 <feGaussianBlur stdDeviation="3.2" result="blur"></feGaussianBlur>
@@ -198,14 +200,33 @@
               <marker id="arr-alarm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#ff6b7a"></path></marker>
             </defs>
 
-            <rect class="layer" x="28" y="28" width="1324" height="150" rx="18"></rect>
-            <text class="layer-label" x="48" y="52">Frente del usuario</text>
-            <rect class="layer" x="28" y="200" width="1324" height="210" rx="18"></rect>
-            <text class="layer-label" x="48" y="224">Capa IA (separada)</text>
-            <rect class="layer" x="28" y="432" width="1324" height="250" rx="18"></rect>
-            <text class="layer-label" x="48" y="456">Modelos y cálculo</text>
-            <rect class="layer" x="28" y="704" width="1324" height="126" rx="18"></rect>
-            <text class="layer-label" x="48" y="728">Despliegue (carril aparte)</text>
+            <!-- BOX 1: NAVEGADOR -->
+            <rect class="box" x="24" y="24" width="932" height="320" rx="20" fill="rgba(128,203,196,0.03)" stroke="rgba(128,203,196,0.45)"></rect>
+            <text class="box-label" x="44" y="50" fill="#80cbc4">1. Navegador (cliente)</text>
+            <text class="box-sub" x="44" y="68">Único que calcula rutas y aplica cambios. Funciona offline. Datos locales + motor dentro del navegador.</text>
+
+            <!-- BOX 2: WORKER -->
+            <rect class="box" x="24" y="374" width="446" height="250" rx="20" fill="rgba(0,230,118,0.03)" stroke="rgba(0,230,118,0.42)"></rect>
+            <text class="box-label" x="44" y="400" fill="#00e676">2. Cloudflare Worker</text>
+            <text class="box-sub" x="44" y="418">Endpoint sin estado: valida, limita, elige proveedor y consulta Internet.</text>
+
+            <!-- BOX 3: PROVEEDORES -->
+            <rect class="box" x="500" y="374" width="456" height="250" rx="20" fill="rgba(79,195,247,0.03)" stroke="rgba(79,195,247,0.42)"></rect>
+            <text class="box-label" x="520" y="400" fill="#4fc3f7">3. Proveedores de IA</text>
+            <text class="box-sub" x="520" y="418">Solo recomiendan. No calculan ruteo. Fallback automático.</text>
+
+            <!-- BOX 4: INTERNET -->
+            <rect class="box" x="24" y="654" width="446" height="150" rx="20" fill="rgba(179,136,255,0.03)" stroke="rgba(179,136,255,0.42)"></rect>
+            <text class="box-label" x="44" y="680" fill="#b388ff">4. Internet</text>
+            <text class="box-sub" x="44" y="698">Fuentes vivas que solo consulta el Worker (fetch del servidor).</text>
+
+            <!-- DEPLOY LANE (separate) -->
+            <rect class="box" x="24" y="844" width="932" height="150" rx="20" fill="rgba(255,209,102,0.02)" stroke="rgba(255,209,102,0.35)" stroke-dasharray="6 5"></rect>
+            <text class="box-label" x="44" y="870" fill="#ffd166">Despliegue (carril separado, fuera del runtime)</text>
+            <text class="box-sub" x="44" y="888">CI/CD: no participa del flujo de consulta. Secretos fuera del repo y del front.</text>
+
+            <!-- boundary note between worker and internet -->
+            <text x="247" y="642" text-anchor="middle" fill="#8ea4b3" font-size="9" font-weight="700">solo el Worker consulta Internet</text>
 
             <g id="nodes"></g>
             <g id="flows"></g>
@@ -216,7 +237,7 @@
         <div class="offline-banner" aria-hidden="true">
           <div class="offline-card">
             <strong>Sin Internet: IA apagada</strong>
-            <p>El front sigue operativo: fuentes locales (libro, catálogo, polar y pronóstico), mapa, ficha, catálogo y motor de ruteo funcionan sin red. No hay respuestas guardadas ni acciones de IA: no se consulta al Worker ni a modelos.</p>
+            <p>El navegador sigue operativo: datos locales (libro, catálogo, polar, pronóstico), mapa, ficha y motor de ruteo funcionan sin red. No hay consultas al Worker, ni a modelos, ni respuestas guardadas.</p>
           </div>
         </div>
       </section>
@@ -241,37 +262,50 @@
         <div class="facts">
           <h3>Límites de arquitectura</h3>
           <div class="facts-grid">
-            <div class="fact"><b>Calcula el motor</b><span>Vive en el front. Distancias, tiempos, ruteo y ruta nueva con polar del barco + pronóstico local.</span></div>
-            <div class="fact"><b>Recomienda la IA</b><span>Explica, compara y propone una intención tipada con citas. No inventa números de navegación.</span></div>
-            <div class="fact"><b>Worker</b><span>Sin copia del libro/catálogo y sin calcular ruteo. Valida la intención, aplica límite de uso, consulta Internet y usa la evidencia acotada que vino del front.</span></div>
-            <div class="fact"><b>Secretos</b><span>Claves solo del lado servidor (etiqueta <code>secret servidor</code>). Nunca en el navegador ni en el repo.</span></div>
+            <div class="fact"><b>Calcula el motor</b><span>Vive en el navegador. Distancias, tiempos y ruta nueva con polar del barco + pronóstico local.</span></div>
+            <div class="fact"><b>Recomienda la IA</b><span>Explica, compara y propone intención tipada con citas. No inventa números de navegación.</span></div>
+            <div class="fact"><b>Worker</b><span>Sin estado. Sin copia del libro/catálogo. Sin calcular ruteo. Valida, limita uso y consulta Internet con evidencia acotada.</span></div>
+            <div class="fact"><b>Secretos</b><span>Claves solo del lado servidor (<code>secret servidor</code>). Nunca en el navegador ni en el repo.</span></div>
           </div>
         </div>
       </aside>
     </main>
 
     <section class="rules" aria-label="Reglas visibles">
-      <article class="rule"><b>Consola separada</b>La consola IA lee contexto y muestra preview. No toca el DOM del mapa ni las señales del front.</article>
-      <article class="rule accent"><b>Confirmación obligatoria</b>Ninguna acción se aplica sola. La IA propone; la persona confirma; el front ejecuta.</article>
-      <article class="rule data"><b>Ruta original intacta</b>El motor del front crea una ruta nueva. Nunca modifica una ruta de solo lectura del libro/catálogo.</article>
-      <article class="rule offline"><b>Sin Internet, sin IA</b>Si no hay red o fallan ambos modelos, la IA queda apagada. Fuentes locales, mapa, ficha, catálogo y motor siguen operativos; no hay respuestas guardadas ni acciones de IA.</article>
+      <article class="rule"><b>Navegador manda</b>Front, consola, motor y datos locales viven en el navegador. El motor es el único que calcula rutas y aplica cambios.</article>
+      <article class="rule accent"><b>Confirmación obligatoria</b>Ninguna acción se aplica sola. La IA propone; la persona confirma; el motor del navegador crea la ruta nueva.</article>
+      <article class="rule data"><b>Ruta original intacta</b>La ruta original queda de solo lectura. La confirmación crea una ruta nueva; nunca modifica la original.</article>
+      <article class="rule offline"><b>Sin Internet, sin IA</b>Sin red o si fallan ambos modelos: IA apagada. Navegador, datos locales, mapa, ficha y motor siguen. Sin respuestas guardadas.</article>
     </section>
   </div>
   <script>
     const nodes = [
-      { id: "user", label: "Navegante", sub: "pide, revisa y confirma", note: "decisión humana", x: 64, y: 74, w: 210, h: 76, tint: "#ffcc80", group: "front" },
-      { id: "front", label: "Front base", sub: "mapa · ficha · catálogo", note: "sigue operativo sin IA", x: 330, y: 66, w: 280, h: 92, tint: "#80cbc4", group: "front", always: true },
-      { id: "console", label: "Consola IA", sub: "panel propio · contexto de solo lectura", note: "preview + confirmación", x: 660, y: 66, w: 290, h: 92, tint: "#4fc3f7", group: "ia" },
-      { id: "sources", label: "Libro · Catálogo · Polar · Pronóstico", sub: "datos locales del navegador", note: "local / offline", x: 990, y: 66, w: 340, h: 92, tint: "#80cbc4", group: "front", compact: true, always: true },
-      { id: "worker", label: "Worker de Cloudflare", sub: "endpoint único · valida intención", note: "rate limit · sin persistencia", x: 540, y: 250, w: 320, h: 96, tint: "#00e676", group: "ia" },
-      { id: "internet", label: "Internet", sub: "consulta del Worker", note: "fuente viva · fetch servidor", x: 110, y: 252, w: 260, h: 92, tint: "#4fc3f7", group: "ia" },
-      { id: "secrets", label: "Secretos del servidor", sub: "secret servidor · secret servidor", note: "fuera del repo y del front", x: 930, y: 252, w: 250, h: 92, tint: "#93a9b8", group: "ia" },
-      { id: "wai", label: "Workers AI", sub: "modelo primario", note: "respuesta + intención tipada", x: 330, y: 468, w: 240, h: 86, tint: "#4fc3f7", group: "ia" },
-      { id: "nim", label: "NVIDIA NIM", sub: "secundario · registry de modelos", note: "fallback 429/5xx/timeout", x: 620, y: 468, w: 280, h: 86, tint: "#ff8f00", group: "ia" },
-      { id: "motor", label: "Motor de ruteo", sub: "polar + pronóstico local", note: "crea ruta nueva; no modifica rutas de solo lectura", x: 520, y: 600, w: 340, h: 96, tint: "#ffcc80", group: "front", always: true },
-      { id: "github", label: "GitHub Actions", sub: "build · test · deploy", note: "carril de CI/CD", x: 250, y: 742, w: 260, h: 78, tint: "#ffd166", group: "deploy" },
-      { id: "wrangler", label: "Wrangler", sub: "publica Worker y assets", note: "usa secretos del servidor", x: 610, y: 742, w: 240, h: 78, tint: "#ffd166", group: "deploy" },
-      { id: "cloudflare", label: "Cloudflare", sub: "front + Worker en ejecución", note: "producción", x: 950, y: 742, w: 260, h: 78, tint: "#ffd166", group: "deploy" }
+      // Navegador
+      { id: "front",   label: "Front base", sub: "mapa · ficha · catálogo", note: "operativo sin IA", x: 48, y: 90, w: 210, h: 78, tint: "#80cbc4", group: "nav", always: true },
+      { id: "console", label: "Consola IA", sub: "panel propio · contexto de solo lectura", note: "preview + confirmación", x: 286, y: 90, w: 250, h: 78, tint: "#4fc3f7", group: "nav" },
+      { id: "local",   label: "Datos locales", sub: "libro · catálogo · polar · pronóstico", note: "IndexedDB / Cache · offline", x: 564, y: 90, w: 260, h: 78, tint: "#80cbc4", group: "nav", compact: true, always: true },
+      { id: "motor",   label: "Motor de ruteo", sub: "polar + pronóstico local", note: "único que calcula · crea ruta nueva", x: 286, y: 230, w: 300, h: 84, tint: "#ffcc80", group: "nav", always: true },
+      { id: "user",    label: "Navegante", sub: "pide, revisa y confirma", note: "decisión humana", x: 48, y: 236, w: 190, h: 72, tint: "#ffcc80", group: "nav" },
+
+      // Worker
+      { id: "worker",  label: "Worker", sub: "valida intención · límite de uso · elige proveedor", note: "sin estado · sin libro/catálogo · sin ruteo", x: 48, y: 440, w: 280, h: 84, tint: "#00e676", group: "ia" },
+      { id: "secrets", label: "Secretos del servidor", sub: "secret servidor", note: "fuera del repo y del front", x: 48, y: 542, w: 200, h: 64, tint: "#93a9b8", group: "ia" },
+      { id: "evidence",label: "Paquete de evidencia acotado", sub: "ruta · waypoints · citas · candidatos", note: "nunca el libro entero", x: 268, y: 542, w: 180, h: 64, tint: "#b388ff", group: "ia", compact: true },
+
+      // Proveedores
+      { id: "wai",     label: "Workers AI", sub: "modelo primario", note: "respuesta + citas + intención tipada", x: 524, y: 440, w: 200, h: 80, tint: "#4fc3f7", group: "ia" },
+      { id: "nim",     label: "NVIDIA NIM", sub: "secundario · registry de modelos", note: "fallback 429 / 5xx / timeout", x: 744, y: 440, w: 190, h: 80, tint: "#ff8f00", group: "ia" },
+      { id: "aistate", label: "Ambos fallan", sub: "IA apagada", note: "sin respuestas guardadas", x: 632, y: 548, w: 190, h: 58, tint: "#ff6b7a", group: "ia" },
+
+      // Internet
+      { id: "internet",label: "Fuentes vivas (Internet)", sub: "datos actuales consultados por el Worker", note: "nunca consultadas por el navegador", x: 48, y: 716, w: 398, h: 70, tint: "#b388ff", group: "ia" },
+
+      // Deploy (separate lane)
+      { id: "github",  label: "GitHub Actions", sub: "build · test", note: "CI", x: 48, y: 910, w: 200, h: 66, tint: "#ffd166", group: "deploy" },
+      { id: "build",   label: "Build / test", sub: "artefactos verificados", note: "npm test + build", x: 290, y: 910, w: 180, h: 66, tint: "#ffd166", group: "deploy" },
+      { id: "cfpages", label: "Cloudflare Pages", sub: "front estático", note: "producción", x: 520, y: 898, w: 190, h: 58, tint: "#ffd166", group: "deploy" },
+      { id: "cfworker",label: "Cloudflare Worker", sub: "endpoint de IA", note: "producción", x: 730, y: 898, w: 200, h: 58, tint: "#ffd166", group: "deploy" },
+      { id: "deploysec",label: "Secretos (servidor)", sub: "secret servidor", note: "nunca en repo/front", x: 640, y: 970, w: 170, h: 50, tint: "#93a9b8", group: "deploy", compact: true }
     ];
 
     const byId = Object.fromEntries(nodes.map((n) => [n.id, n]));
@@ -300,124 +334,128 @@
       const ly = mt*mt*mt*a.y + 3*mt*mt*t*c1y + 3*mt*t*t*c2y + t*t*t*b.y;
       return { d, label, kind, lx: lx + (opts.lx || 0), ly: ly + (opts.ly || -8), dashed: !!opts.dashed };
     };
-
     const steps = [
       {
         title: "Pedido sin ruta calculada",
-        body: "La persona escribe un pedido en lenguaje natural desde la consola IA. No pide coordenadas ni fórmulas: pide una intención de navegación.",
-        invariant: "La consola IA es un panel separado. No toca el DOM del mapa ni las señales del front.",
-        signals: ["navegante → consola IA", "pedido en texto"],
+        body: "La persona escribe un pedido en lenguaje natural en la consola IA. No pide coordenadas ni fórmulas: pide una intención de navegación. Todo pasa dentro del navegador.",
+        invariant: "La consola IA es parte del navegador pero separada del front. No toca el DOM del mapa ni las señales del front.",
+        signals: ["navegante → consola IA", "pedido en texto", "dentro del navegador"],
         flows: [
-          path("user", "console", "action", "pedido sin ruta", { fs: "right", ts: "left", curve: 0.1 }),
-          path("console", "front", "front", "lee estado visible (solo lectura)", { fs: "left", ts: "right", c1y: -40, c2y: -40, ly: -14 })
+          path("user", "console", "action", "pedido en lenguaje natural", { fs: "top", ts: "bottom", c1x: 0, c1y: -40, c2x: -60, c2y: 40, lx: -20, ly: -8 }),
+          path("console", "front", "front", "lee estado visible (solo lectura)", { fs: "left", ts: "right", curve: 0.1, ly: -10 })
         ]
       },
       {
-        title: "La consola toma contexto de solo lectura",
-        body: "La consola arma el contexto con las fuentes locales del front: ruta visible, waypoints, catálogo y candidatos. Solo lectura: no modifica nada.",
-        invariant: "El contexto sale de las fuentes locales del front. La consola no escribe sobre el mapa ni sobre rutas.",
-        signals: ["fuentes locales → consola IA", "contexto de solo lectura"],
+        title: "El navegador arma contexto y evidencia acotada",
+        body: "Dentro del navegador, la consola toma contexto de solo lectura de los datos locales y del front (ruta visible, waypoints, catálogo, candidatos). Arma un paquete de evidencia acotado: nunca el libro entero.",
+        invariant: "Los datos locales (libro, catálogo, polar, pronóstico) quedan en el navegador. Solo sale un paquete de evidencia acotado.",
+        signals: ["datos locales → consola", "contexto solo lectura", "evidencia acotada"],
         flows: [
-          path("sources", "console", "front", "contexto local · solo lectura", { fs: "left", ts: "right", curve: 0.1, ly: -12 }),
-          path("console", "console", "ia", "arma contexto", { fs: "top", ts: "right", c1x: 0, c1y: -70, c2x: 70, c2y: 0, lx: 72, ly: -10, t: 0.45 })
+          path("local", "console", "front", "contexto local (solo lectura)", { fs: "left", ts: "right", curve: 0.1, ly: -10 }),
+          path("front", "console", "front", "ruta/estado visible", { fs: "right", ts: "left", curve: 0.1, ly: 14 }),
+          path("console", "evidence", "data", "arma paquete de evidencia acotado", { fs: "bottom", ts: "top", c1x: 40, c1y: 80, c2x: -20, c2y: -80, lx: 28, ly: -6 })
         ]
       },
       {
-        title: "El Worker recibe consulta y evidencia acotada",
-        body: "La consola envía la consulta y un paquete de evidencia acotado: ruta, waypoints, citas y candidatos. Nunca el libro entero. El Worker valida el pedido, aplica límite de uso y prepara la llamada al modelo.",
-        invariant: "El Worker no tiene copia del libro/catálogo. Solo recibe la evidencia acotada que vino del front y no calcula ruteo.",
-        signals: ["consola IA → Worker", "consulta + evidencia acotada"],
+        title: "HTTPS al Worker (sin libro entero)",
+        body: "El navegador envía por HTTPS la consulta + contexto de solo lectura + paquete de evidencia acotado al Worker. No se manda el libro entero ni datos locales completos.",
+        invariant: "Cruce de límite: navegador → Worker. Solo viaja evidencia acotada. Las claves no salen del servidor.",
+        signals: ["HTTPS navegador → Worker", "consulta + evidencia acotada", "sin libro entero"],
         flows: [
-          path("console", "worker", "worker", "consulta + evidencia acotada", { fs: "bottom", ts: "top", curve: 0.15 }),
-          path("secrets", "worker", "worker", "secret servidor", { fs: "left", ts: "right", curve: 0.1, ly: -10 }),
-          path("worker", "worker", "worker", "valida intención / límite de uso", { fs: "left", ts: "bottom", c1x: -80, c1y: 0, c2x: 0, c2y: 70, lx: -108, ly: 30, t: 0.45 })
+          path("console", "worker", "ia", "HTTPS: consulta + contexto de solo lectura", { fs: "bottom", ts: "top", c1x: -40, c1y: 100, c2x: 40, c2y: -100, lx: -30, ly: -10 }),
+          path("evidence", "worker", "data", "paquete de evidencia acotado", { fs: "left", ts: "right", curve: 0.1, ly: 14 })
         ]
       },
       {
-        title: "Workers AI responde primero",
-        body: "El Worker consulta primero a Workers AI con la evidencia acotada. El modelo devuelve texto con citas separadas y una intención tipada, no una orden directa al mapa.",
-        invariant: "La IA recomienda; no calcula ruteo ni toca el front. El resultado es una propuesta estructurada.",
-        signals: ["Worker → Workers AI", "primario"],
+        title: "Validación y límite de uso en el Worker",
+        body: "El Worker valida la intención, aplica límite de uso y prepara la llamada. Es sin estado: no guarda conversaciones, no tiene copia del libro/catálogo y no calcula ruteo.",
+        invariant: "El Worker no calcula ruteo ni tiene datos locales. Solo orquesta: valida, limita y elige proveedor.",
+        signals: ["validar intención", "límite de uso", "sin estado"],
         flows: [
-          path("worker", "wai", "ia", "prompt validado", { fs: "bottom", ts: "top", c1x: -40, c1y: 60, c2x: -10, c2y: -60, ly: -10 }),
-          path("wai", "worker", "data", "respuesta + citas + intención tipada", { fs: "top", ts: "bottom", c1x: 20, c1y: -70, c2x: 40, c2y: 60, ly: -12 })
+          path("worker", "worker", "worker", "valida intención / límite de uso", { fs: "left", ts: "bottom", c1x: -90, c1y: 0, c2x: 0, c2y: 70, lx: -108, ly: 30, t: 0.45 }),
+          path("secrets", "worker", "worker", "secret servidor", { fs: "top", ts: "bottom", curve: 0.1, ly: 0, lx: -40 })
+        ]
+      },
+      {
+        title: "Workers AI responde primero (primario)",
+        body: "El Worker consulta primero a Workers AI con la evidencia acotada. El modelo devuelve respuesta con citas separadas y una intención tipada. No calcula ruteo.",
+        invariant: "La IA recomienda; no calcula números de navegación. El resultado es una propuesta estructurada, no una orden al mapa.",
+        signals: ["Worker → Workers AI", "primario", "citas + intención tipada"],
+        flows: [
+          path("worker", "wai", "ia", "prompt + evidencia acotada", { fs: "right", ts: "left", curve: 0.1, ly: -10 }),
+          path("wai", "worker", "data", "respuesta + citas + intención tipada", { fs: "left", ts: "right", c1x: -30, c1y: 50, c2x: 30, c2y: 50, ly: 18 })
         ]
       },
       {
         title: "Fallback a NVIDIA NIM si falla",
-        body: "Si Workers AI devuelve 429, 5xx o timeout, el Worker usa el registry de modelos y prueba NVIDIA NIM como secundario sobre la misma evidencia acotada.",
-        invariant: "El fallback es automático en el servidor. Si ambos fallan, la IA queda apagada y no se inventa respuesta.",
-        signals: ["429 / 5xx / timeout", "Worker → NVIDIA NIM"],
+        body: "Si Workers AI devuelve 429, 5xx o timeout, el Worker usa el registry de modelos y prueba NVIDIA NIM como secundario. Si ambos fallan, la IA queda apagada.",
+        invariant: "Fallback automático en el servidor. Sin respuestas inventadas. Si ambos fallan: IA apagada, sin respuestas guardadas.",
+        signals: ["429 / 5xx / timeout", "registry de modelos", "fallback a NIM"],
         flows: [
-          path("worker", "wai", "alarm", "falla primario (429/5xx/timeout)", { fs: "bottom", ts: "top", c1x: -70, c1y: 50, c2x: -30, c2y: -50, ly: -10 }),
-          path("worker", "nim", "action", "fallback por registry de modelos", { fs: "bottom", ts: "top", c1x: 20, c1y: 60, c2x: -20, c2y: -60, ly: -10 }),
-          path("nim", "worker", "data", "respuesta secundaria", { fs: "top", ts: "bottom", c1x: 20, c1y: -70, c2x: -20, c2y: 70, ly: -12 })
+          path("wai", "worker", "alarm", "falla (429 / 5xx / timeout)", { fs: "bottom", ts: "right", c1x: -10, c1y: 50, c2x: 60, c2y: -10, ly: 10 }),
+          path("worker", "nim", "action", "fallback por registry de modelos", { fs: "right", ts: "left", c1x: 60, c1y: -40, c2x: -60, c2y: -40, lx: 10, ly: -14 }),
+          path("nim", "worker", "data", "respuesta secundaria", { fs: "bottom", ts: "right", c1x: -30, c1y: 70, c2x: 80, c2y: 10, ly: 18 }),
+          path("nim", "aistate", "alarm", "si ambos fallan → IA apagada", { fs: "bottom", ts: "top", curve: 0.1, ly: -4, lx: 14 })
         ]
       },
       {
-        title: "Internet como fuente viva del Worker",
-        body: "Cuando la evidencia acotada no alcanza, el Worker consulta Internet desde el servidor (fetch del lado servidor) para traer datos actuales y completar la propuesta.",
-        invariant: "Internet la consulta el Worker, nunca el navegador. Las fuentes locales del front no se envían enteras: solo la evidencia acotada.",
-        signals: ["Worker ↔ Internet", "fuente viva · fetch servidor"],
+        title: "El Worker consulta Internet (fuente viva)",
+        body: "Cuando hace falta completar la propuesta, el Worker consulta Internet desde el servidor. Internet es fuente viva externa: nunca la consulta el navegador y no es una copia local.",
+        invariant: "Solo el Worker consulta Internet. El navegador no hace fetch a esas fuentes. Las fuentes locales no se envían enteras.",
+        signals: ["Worker ↔ Internet", "fetch del servidor", "fuente viva"],
         flows: [
-          path("worker", "internet", "data", "consulta Internet (fetch servidor)", { fs: "left", ts: "right", curve: 0.1, ly: -10 }),
-          path("internet", "worker", "data", "fuente viva", { fs: "right", ts: "left", curve: 0.1, ly: 14 })
+          path("worker", "internet", "data", "consulta fuente viva (fetch servidor)", { fs: "bottom", ts: "top", c1x: -20, c1y: 60, c2x: 20, c2y: -60, lx: -70, ly: -6 }),
+          path("internet", "worker", "data", "datos actuales", { fs: "top", ts: "bottom", c1x: 80, c1y: -60, c2x: -10, c2y: 60, lx: 70, ly: -6 })
         ]
       },
       {
-        title: "Preview en la consola",
-        body: "La consola muestra la propuesta: respuesta, citas separadas y una intención tipada lista para confirmar. Todavía no cambia ninguna ruta.",
-        invariant: "Preview no es ejecución. La persona puede cancelar sin efectos en el mapa.",
-        signals: ["Worker → consola IA", "respuesta + citas + intención tipada"],
+        title: "Respuesta al navegador: preview y confirmación",
+        body: "El Worker devuelve la respuesta con citas separadas e intención tipada. La consola muestra un preview. La persona confirma o cancela; sin confirmación no hay acción.",
+        invariant: "Preview no es ejecución. La IA propone; la persona confirma. Sin confirmación explícita no cambia nada.",
+        signals: ["Worker → navegador", "citas + intención tipada", "confirmación humana"],
         flows: [
-          path("worker", "console", "ia", "respuesta + citas + intención tipada", { fs: "top", ts: "bottom", c1x: 30, c1y: -80, c2x: 20, c2y: 80, ly: -10 }),
-          path("console", "user", "action", "muestra preview para decidir", { fs: "left", ts: "right", c1y: -30, c2y: -30, ly: -14 })
+          path("worker", "console", "ia", "respuesta + citas + intención tipada", { fs: "top", ts: "bottom", c1x: 30, c1y: -100, c2x: -30, c2y: 100, lx: 42, ly: -10 }),
+          path("console", "user", "action", "preview para decidir", { fs: "bottom", ts: "top", curve: 0.2, ly: -6 }),
+          path("user", "console", "action", "confirma intención", { fs: "top", ts: "bottom", c1x: 60, c1y: -30, c2x: -40, c2y: 30, lx: 44, ly: 14 })
         ]
       },
       {
-        title: "Confirmación humana",
-        body: "La persona confirma la intención. Solo entonces la consola envía la orden confirmada al front base.",
-        invariant: "Sin confirmación explícita no hay acción. La IA no aplica cambios por su cuenta.",
-        signals: ["navegante confirma", "orden confirmada"],
+        title: "El motor del navegador crea una ruta nueva",
+        body: "Con la confirmación, el front pasa la intención tipada al motor de ruteo dentro del navegador. El motor calcula con polar y pronóstico local y crea una ruta nueva. La ruta original queda intacta.",
+        invariant: "El motor del navegador calcula. La ruta original queda de solo lectura. Nunca se modifica; se crea una ruta nueva.",
+        signals: ["confirmación → motor", "polar + pronóstico local", "ruta nueva"],
         flows: [
-          path("user", "console", "action", "confirmar intención", { fs: "right", ts: "left", c1y: 24, c2y: 24, ly: 18 }),
-          path("console", "front", "action", "orden confirmada (intención tipada)", { fs: "left", ts: "right", c1y: 65, c2y: 65, ly: 20 })
-        ]
-      },
-      {
-        title: "El motor del front crea una ruta nueva",
-        body: "El front base pasa la orden confirmada al motor de ruteo, que vive en el front. El motor calcula con polar del barco y pronóstico local, y crea una ruta nueva.",
-        invariant: "El motor del front calcula los números de navegación. Nunca modifica una ruta de solo lectura; crea una ruta nueva.",
-        signals: ["front → motor de ruteo", "polar + pronóstico local", "ruta nueva"],
-        flows: [
-          path("front", "motor", "action", "orden confirmada", { fs: "bottom", ts: "top", c1x: 10, c1y: 80, c2x: -40, c2y: -90, ly: -8 }),
-          path("sources", "motor", "data", "polar + pronóstico local", { fs: "bottom", ts: "right", c1x: 120, c1y: 40, c2x: -80, c2y: -30, ly: 12 }),
-          path("motor", "front", "front", "ruta nueva calculada", { fs: "top", ts: "bottom", c1x: -90, c1y: -90, c2x: 10, c2y: 80, ly: -14 })
+          path("console", "front", "action", "orden confirmada (intención tipada)", { fs: "left", ts: "right", c1y: 30, c2y: 30, ly: 18 }),
+          path("front", "motor", "action", "aplicar intención confirmada", { fs: "bottom", ts: "left", c1x: 0, c1y: 60, c2x: -80, c2y: 0, lx: -10, ly: 10 }),
+          path("local", "motor", "data", "polar + pronóstico local", { fs: "bottom", ts: "right", c1x: 0, c1y: 80, c2x: 80, c2y: 0, lx: 20, ly: 10 }),
+          path("motor", "front", "front", "ruta nueva (original intacta)", { fs: "top", ts: "bottom", c1x: -80, c1y: -50, c2x: 0, c2y: 50, lx: -54, ly: -8 })
         ]
       },
       {
         title: "Sin Internet: IA apagada",
-        body: "Con este estado activo, la consola no consulta al Worker ni a modelos. Las fuentes locales, el mapa, la ficha, el catálogo y el motor de ruteo siguen operativos. No hay respuestas guardadas ni acciones de IA.",
-        invariant: "Sin red no hay IA: no se consulta Internet, no se inventan respuestas y no se muestran resultados viejos como actuales.",
-        signals: ["sin Internet", "front + fuentes locales + motor operativos"],
+        body: "Con este estado activo no hay consultas al Worker, ni a modelos, ni respuestas guardadas. El navegador, los datos locales, el mapa, la ficha y el motor de ruteo siguen operativos.",
+        invariant: "Sin red no hay IA. No se consulta Internet, no se inventan respuestas y no se muestran resultados viejos como actuales.",
+        signals: ["sin Internet", "navegador + datos locales + motor operativos", "sin respuestas guardadas"],
         offline: true,
         flows: [
-          path("console", "worker", "alarm", "sin conexión: no se consulta", { fs: "bottom", ts: "top", curve: 0.15 }),
-          path("worker", "internet", "alarm", "sin fetch a Internet", { fs: "left", ts: "right", curve: 0.1, ly: -10 }),
-          path("worker", "wai", "alarm", "sin llamada a modelos", { fs: "bottom", ts: "top", c1x: -40, c1y: 60, c2x: -10, c2y: -60, ly: -10 }),
-          path("front", "motor", "front", "mapa/ficha/ruteo local siguen", { fs: "bottom", ts: "top", c1x: 10, c1y: 80, c2x: -40, c2y: -90, ly: -8 })
+          path("console", "worker", "alarm", "sin conexión: no se consulta", { fs: "bottom", ts: "top", c1x: -40, c1y: 100, c2x: 40, c2y: -100, lx: -30, ly: -10 }),
+          path("worker", "wai", "alarm", "sin llamada a modelos", { fs: "right", ts: "left", curve: 0.1, ly: -10 }),
+          path("worker", "internet", "alarm", "sin fetch a Internet", { fs: "bottom", ts: "top", c1x: -20, c1y: 60, c2x: 20, c2y: -60, lx: -60, ly: -6 }),
+          path("local", "motor", "front", "datos locales + motor siguen", { fs: "bottom", ts: "right", c1x: 0, c1y: 80, c2x: 80, c2y: 0, lx: 20, ly: 10 }),
+          path("motor", "front", "front", "cálculo local operativo", { fs: "top", ts: "bottom", c1x: -80, c1y: -50, c2x: 0, c2y: 50, lx: -54, ly: -8 })
         ]
       },
       {
-        title: "Despliegue separado (CI/CD)",
-        body: "El despliegue corre por otro carril: GitHub Actions ejecuta build y pruebas, Wrangler publica y Cloudflare sirve front y Worker. Los secretos quedan en el servidor.",
+        title: "Despliegue separado (fuera del runtime)",
+        body: "El deploy corre por otro carril: GitHub Actions ejecuta build y test; publica el front en Cloudflare Pages y el endpoint en Cloudflare Worker. Los secretos quedan en el servidor.",
         invariant: "El carril de CI/CD no forma parte del flujo de consulta del usuario. Las claves no viajan al repo ni al navegador.",
-        signals: ["GitHub Actions → Wrangler → Cloudflare", "secret servidor"],
+        signals: ["GitHub Actions → build/test", "Pages (front) + Worker (IA)", "secret servidor"],
         deploy: true,
         flows: [
-          path("github", "wrangler", "deploy", "build/test aprobados", { fs: "right", ts: "left", curve: 0.05, dashed: true }),
-          path("wrangler", "cloudflare", "deploy", "deploy de Worker y front", { fs: "right", ts: "left", curve: 0.05, dashed: true }),
-          path("secrets", "wrangler", "deploy", "secret servidor (deploy)", { fs: "bottom", ts: "top", c1x: -40, c1y: 120, c2x: 40, c2y: -120, ly: -8, dashed: true })
+          path("github", "build", "deploy", "push / ejecución", { fs: "right", ts: "left", curve: 0.05, dashed: true }),
+          path("build", "cfpages", "deploy", "publica front", { fs: "right", ts: "left", c1x: 30, c1y: -10, c2x: -30, c2y: 10, dashed: true, ly: -10 }),
+          path("build", "cfworker", "deploy", "publica Worker", { fs: "right", ts: "left", c1x: 60, c1y: 30, c2x: -60, c2y: 20, dashed: true, ly: 14 }),
+          path("deploysec", "cfworker", "deploy", "secret servidor (deploy)", { fs: "top", ts: "bottom", curve: 0.1, dashed: true, lx: 60, ly: 0 })
         ]
       }
     ];
@@ -457,20 +495,20 @@
     function renderNodes() {
       for (const n of nodes) {
         const g = el("g", { class: "node" + (n.always ? " always" : ""), "data-node": n.id, "data-group": n.group, style: `--tint:${n.tint}` }, nodesLayer);
-        el("rect", { class: "node-box", x: n.x, y: n.y, width: n.w, height: n.h, rx: 18 }, g);
-        el("rect", { class: "node-bar", x: n.x, y: n.y, width: 6, height: n.h, rx: 3 }, g);
-        el("text", { class: "node-title" + (n.compact ? " compact" : ""), x: n.x + 18, y: n.y + 30 }, g).textContent = n.label;
-        el("text", { class: "node-sub", x: n.x + 18, y: n.y + 50 }, g).textContent = n.sub;
-        el("text", { class: "node-note", x: n.x + 18, y: n.y + 70 }, g).textContent = n.note;
+        el("rect", { class: "node-box", x: n.x, y: n.y, width: n.w, height: n.h, rx: 14 }, g);
+        el("rect", { class: "node-bar", x: n.x, y: n.y, width: 5, height: n.h, rx: 3 }, g);
+        el("text", { class: "node-title" + (n.compact ? " compact" : ""), x: n.x + 16, y: n.y + 26 }, g).textContent = n.label;
+        el("text", { class: "node-sub", x: n.x + 16, y: n.y + 44 }, g).textContent = n.sub;
+        el("text", { class: "node-note", x: n.x + 16, y: n.y + 60 }, g).textContent = n.note;
         nodeEl.set(n.id, g);
       }
     }
 
     function kindColor(kind) {
-      if (kind === "data") return "var(--data)";
+      if (kind === "data") return "var(--web)";
       if (kind === "action") return "var(--action)";
       if (kind === "worker") return "var(--worker)";
-      if (kind === "front") return "var(--front)";
+      if (kind === "front") return "var(--nav)";
       if (kind === "deploy") return "var(--deploy)";
       if (kind === "alarm") return "var(--alarm)";
       return "var(--ia)";
@@ -522,16 +560,16 @@
 
     const stepNodes = [
       ["user","console","front"],
-      ["sources","console"],
-      ["console","worker","secrets"],
+      ["local","front","console","evidence"],
+      ["console","evidence","worker"],
+      ["worker","secrets"],
       ["worker","wai"],
-      ["worker","wai","nim"],
+      ["worker","wai","nim","aistate"],
       ["worker","internet"],
       ["worker","console","user"],
-      ["user","console","front"],
-      ["front","motor","sources"],
-      ["console","worker","wai","front","motor","sources"],
-      ["github","wrangler","cloudflare","secrets"]
+      ["console","front","motor","local"],
+      ["console","worker","wai","internet","local","motor","front"],
+      ["github","build","cfpages","cfworker","deploysec"]
     ];
 
     function applyStep(index, animate) {
@@ -540,8 +578,8 @@
       const offline = step.offline === true;
       document.body.classList.toggle("offline", offline);
       statusChip.textContent = offline
-        ? "Sin Internet · IA apagada · el front base sigue operativo"
-        : "Con Internet · front base operativo · IA disponible";
+        ? "Sin Internet · IA apagada · navegador, datos locales y motor operativos"
+        : "Con Internet · navegador operativo · IA disponible";
       offlineBtn.setAttribute("aria-pressed", offline ? "true" : "false");
       offlineBtn.textContent = offline ? "Volver a conectar" : "Sin Internet";
 
@@ -550,12 +588,11 @@
       svg.classList.add("has-focus");
 
       for (const [id, g] of nodeEl.entries()) g.classList.toggle("active", stepNodes[current].includes(id));
-      // dim IA nodes in offline step to reinforce state
       if (offline) {
         for (const [id, g] of nodeEl.entries()) {
           if (g.dataset.group === "ia") g.style.opacity = "0.18";
           if (g.dataset.group === "deploy") g.style.opacity = "0.35";
-          if (id === "front" || id === "motor" || id === "user") g.style.opacity = "1";
+          if (["front","motor","local","user","console"].includes(id)) g.style.opacity = "1";
         }
       } else {
         for (const g of nodeEl.values()) g.style.opacity = "";
@@ -583,9 +620,6 @@
       clearInterval(timer); timer = null;
     }
     function start() {
-      if (document.body.classList.contains("offline") && steps[current].offline) {
-        // allow playing through sequence but keep offline visuals when on offline step
-      }
       playing = true;
       playBtn.textContent = "Pausa";
       clearInterval(timer);
@@ -612,7 +646,7 @@
     playBtn.addEventListener("click", () => { if (playing) stop(); else start(); });
     offlineBtn.addEventListener("click", () => {
       if (steps[current].offline) { stop(); applyStep(0, true); }
-      else { stop(); applyStep(9, true); } // step 10 (index 9) is "Sin Internet"
+      else { stop(); applyStep(9, true); }
     });
     speedInput.addEventListener("input", () => {
       speed = parseFloat(speedInput.value) || 1;
@@ -630,7 +664,6 @@
     renderNodes();
     renderDots();
     applyStep(0, false);
-    // draw initial static packets at end of paths for clarity
     for (const f of flowEls) { const pt = f.path.getPointAtLength(f.path.getTotalLength()); f.pkt.setAttribute("cx", pt.x); f.pkt.setAttribute("cy", pt.y); }
     if (playing) start();
   </script>
