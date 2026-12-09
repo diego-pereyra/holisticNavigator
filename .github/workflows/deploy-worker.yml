@@ -42,6 +42,33 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Diagnóstico de credenciales Cloudflare
+        shell: bash
+        run: |
+          set -uo pipefail
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "::error title=Token faltante::CLOUDFLARE_API_TOKEN no está configurado."
+            exit 1
+          fi
+          if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            echo "::error title=Cuenta faltante::CLOUDFLARE_ACCOUNT_ID no está configurado."
+            exit 1
+          fi
+          echo "sha256(CLOUDFLARE_ACCOUNT_ID)=$(printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | sha256sum | awk '{print $1}')"
+          echo "longitud token=${#CLOUDFLARE_API_TOKEN}"
+          echo "--- verificar token (GET /user/tokens/verify) ---"
+          curl -s -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            "https://api.cloudflare.com/client/v4/user/tokens/verify" | head -c 600; echo
+          echo "--- acceso a la cuenta (GET /accounts/\$ID) ---"
+          curl -s -o /tmp/acct.json -w "HTTP %{http_code}\n" \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}"
+          head -c 600 /tmp/acct.json 2>/dev/null; echo
+          echo "--- acceso al script hn-ai (GET .../workers/scripts/hn-ai) ---"
+          curl -s -o /tmp/script.json -w "HTTP %{http_code}\n" \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/scripts/hn-ai"
+          head -c 600 /tmp/script.json 2>/dev/null; echo
       - name: Cargar secreto NVIDIA NIM
         shell: bash
         run: |
