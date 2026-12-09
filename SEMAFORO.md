@@ -1,60 +1,48 @@
 ADELANTE
 
-TAREA ÚNICA: AI-ARCH.1 — Mapa animado de la arquitectura IA.
+TAREA ÚNICA: AI-ARCH.2 — Corregir el mapa de arquitectura: fuentes y motor en el front.
 
-Contexto: AI-FE.1 (contrato/diagrama de flujo) y AI-FE.2 (consola demo) ya existen.
-AI-FE.2 sigue en validación: esta tarea NO la cierra ni la modifica. Ahora hace falta un
-mapa de arquitectura animado, separado del diagrama de flujo, que muestre cómo encajan el
-front base, la consola IA, el Worker de Cloudflare, Workers AI, NVIDIA NIM, el motor de
-ruteo, las fuentes y el deploy por GitHub Actions. El front base UX-M A no se toca.
+Contexto: AI-ARCH.1 creó `web/public/proto/ai-architecture.html`, pero muestra `Grounding /
+fuentes` del lado del Worker. La arquitectura correcta es: libro, catálogo, polar y pronóstico
+quedan en el front como datos locales/offline; el motor de ruteo queda en el front; el Worker
+solo consulta Internet como fuente viva y recibe un paquete de evidencia acotado desde el front.
+La IA recomienda; el front calcula y aplica. AI-FE.2 sigue en validación: no tocarla.
 
-Archivos:
-- Nuevo `web/public/proto/ai-architecture.html` (HTML/CSS/JS/SVG propio, sin framework ni
-  dependencias externas; no cargar librerías de animación).
-- `web/public/proto/index.html`: agregar enlace discreto `Arquitectura IA` en el topbar,
-  junto a `Flujo IA`, `Consola IA` y `Auditoría`.
-- No tocar `web/src/`, `AGENTS.md`, `docs/`, `queue/` ni los HTML existentes salvo el enlace.
+Archivo:
+- Modificar solo `web/public/proto/ai-architecture.html`.
+- No tocar `web/public/proto/index.html`, `ai-flow.html`, `ai-console.html`, `web/src/`,
+  `AGENTS.md`, `docs/` ni `queue/`.
 
-El mapa debe mostrar estas capas y relaciones:
-1. Usuario / Front base: mapa, ficha, catálogo, motor de ruteo con polar del barco.
-2. Consola IA: panel propio, contexto de solo lectura, preview, confirmación; sin acceso al
-   DOM del mapa ni a las señales.
-3. Cloudflare Worker: endpoint único, validación de intención, rate limit, sin persistencia
-   de conversaciones, claves solo del lado servidor.
-4. Proveedores: Workers AI como primario; NVIDIA NIM como secundario con registry de
-   modelos y fallback ante 429/5xx/timeout. Si ambos fallan, IA apagada.
-5. Fuentes/grounding: Libro, Catálogo, Internet y Pronóstico; la respuesta vuelve con citas
-   separadas y una intención tipada.
-6. Motor de ruteo: recibe la orden confirmada, calcula con polar + pronóstico y crea una
-   ruta nueva; nunca modifica una ruta de solo lectura.
-7. Deploy: GitHub Actions → Wrangler → Cloudflare; secrets de Cloudflare y NIM fuera del
-   repo y fuera del front.
-
-Animación:
-- Paquetes/líneas animadas entre nodos, con play/pausa, paso anterior/siguiente, reinicio y
-  velocidad. Debe poder recorrerse paso a paso sin depender de autoplay.
-- Secuencia mínima: pedido sin ruta → consola toma contexto → Worker valida → Workers AI →
-  fallback NIM si falla → grounding/citas → preview → confirmación → motor crea ruta nueva.
-- Incluir un estado separado `Sin Internet: IA apagada` donde se ve que el front base sigue
-  operativo y no hay respuestas guardadas.
-- Incluir el carril de CI/CD (GitHub Actions → Cloudflare) animado aparte del flujo de usuario.
-- Mostrar claramente qué calcula el motor y qué recomienda la IA; el Worker no inventa
-  números de navegación.
-- No mostrar tokens, API keys ni valores de secrets. Solo etiquetas `secret servidor`.
-
-UI: español rioplatense, estética náutica oscura coherente con `ai-flow.html`, sin emojis,
-sin siglas internas, targets ≥ 44 px. Responsive: 1440×1000 y 390×844 (en celular puede
-apilarse verticalmente con scroll interno, sin romper la animación).
+Cambios obligatorios:
+1. Sacar el nodo `Grounding / fuentes` del carril de IA/Worker.
+2. Crear en el carril del front un nodo de fuentes locales:
+   `Libro · Catálogo · Polar · Pronóstico`, con nota `local / offline`.
+3. Dejar `Internet` como nodo separado del lado del Worker, con nota `fuente viva · fetch servidor`.
+4. Mantener `Motor de ruteo` en el carril del front, con polar + pronóstico local y nota
+   `crea ruta nueva; no modifica rutas de solo lectura`.
+5. Mostrar el flujo correcto:
+   - fuentes locales → consola (contexto de solo lectura);
+   - consola → Worker con consulta + paquete de evidencia acotado (ruta, waypoints, citas,
+     candidatos), no el libro entero;
+   - Worker ↔ Internet;
+   - Worker → consola con respuesta, citas separadas e intención tipada;
+   - confirmación → motor del front → ruta nueva.
+6. Corregir los textos de los pasos y las invariantes para que digan que el Worker no tiene
+   copia del libro/catálogo ni calcula ruteo; solo consulta Internet y usa la evidencia que
+   vino del front.
+7. En `Sin Internet: IA apagada`, aclarar que fuentes locales, mapa, ficha, catálogo y motor
+   siguen operativos; no hay respuestas guardadas ni acciones de IA.
+8. Mantener controles play/pausa, anterior/siguiente, reinicio y velocidad. Sin dependencias ni
+   recursos externos. Responsive 1440×1000 y 390×844.
 
 Criterio de aceptación:
 - `bash scripts/build-web.sh` OK.
 - `cd web && npm test` 262/262.
-- Playwright en 1440×1000 y 390×844: sin errores de consola; enlace `Arquitectura IA`
-  funciona; play/pausa, siguiente/anterior y reinicio responden; se ve el fallback NIM y el
-  estado sin Internet.
-- Sin recursos externos ni dependencias nuevas.
+- Playwright 1440×1000 y 390×844: sin errores de consola; se ven `Libro · Catálogo · Polar ·
+  Pronóstico` en el front, `Internet` en el Worker y `Motor de ruteo` en el front; controles
+  siguen funcionando; estado sin Internet correcto.
 
-Commit: `AI-ARCH.1: mapa animado de arquitectura`.
+Commit: `AI-ARCH.2: fuentes y motor en el front`.
 
 Al terminar: `npm test` en `web/`, build, commit, `git push origin main` y escribir
 `Status:done` como última línea de este archivo.
