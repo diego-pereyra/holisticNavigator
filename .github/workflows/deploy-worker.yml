@@ -60,8 +60,7 @@ jobs:
             echo "::error title=Token faltante::CLOUDFLARE_API_TOKEN no está configurado en el repositorio."
             exit 1
           fi
-          output="$(printf '%s\n' "$NVIDIA_NIM_API_KEY" | npx --yes wrangler@4.172.1 secret put NVIDIA_NIM_API_KEY --name hn-ai --config worker/wrangler.toml 2>&1)"
-          code=$?
+          output="$(printf '%s\n' "$NVIDIA_NIM_API_KEY" | npx --yes wrangler@4.172.1 secret put NVIDIA_NIM_API_KEY --name hn-ai --config worker/wrangler.toml 2>&1)" && code=0 || code=$?
           if [ "$code" -ne 0 ]; then
             echo "::error title=wrangler secret put falló::$(sanitize "$output")"
             exit "$code"
@@ -77,8 +76,7 @@ jobs:
             if [ -n "${CLOUDFLARE_API_TOKEN:-}" ]; then msg="${msg//$CLOUDFLARE_API_TOKEN/***}"; fi
             printf '%s' "$msg" | tr '\n' ' ' | cut -c1-900
           }
-          output="$(npx --yes wrangler@4.172.1 deploy --config worker/wrangler.toml 2>&1)"
-          code=$?
+          output="$(npx --yes wrangler@4.172.1 deploy --config worker/wrangler.toml 2>&1)" && code=0 || code=$?
           printf '%s\n' "$output"
           if [ "$code" -ne 0 ]; then
             echo "::error title=wrangler deploy falló::$(sanitize "$output")"
