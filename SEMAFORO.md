@@ -1,70 +1,81 @@
 ADELANTE
 
-TAREA ÚNICA: AI-BE.2 — Cliente HTTP puro del front para el Worker `hn-ai`.
+TAREA ÚNICA: AI-FE.3 — Modo “servidor real” opt-in en la consola IA.
 
-Contexto: AI-BE.1 dejó el Worker `https://hn-ai.cerca-shopping.workers.dev` con `/health` OK
-(`workersAi:true`, `nim:true`) y `POST /v1/proposal` devolviendo `RouteProposal` v1. Falta el
-cliente que el front usará para hablar con ese Worker. Esta tarea es **solo lógica pura** en
-`web/src/core/`: sin UI, sin tocar la consola demo, sin Worker y sin dependencias nuevas.
+Contexto: el Worker `https://hn-ai.cerca-shopping.workers.dev` ya está deployado y el CI carga
+el secreto NIM (`/health` da `workersAi:true` y `nim:true`). El cliente puro
+`web/src/core/ai-client.ts` ya existe y tiene tests. La consola `web/public/proto/ai-console.html`
+sigue siendo una demo simulada. Esta tarea agrega un modo real **sin cambiar el modo demo por
+defecto**; la demo visual que se está validando debe quedar intacta al abrir la consola.
 
-Archivos:
-- Nuevo `web/src/core/ai-client.ts`.
-- Nuevo `web/src/core/ai-client.test.ts`.
-- No tocar `web/src/ui/`, `web/public/proto/`, `worker/`, `AGENTS.md`, `docs/` ni `queue/`.
-- AI-FE.2 sigue en validación: no modificar la consola.
+Objetivo:
+- La consola abre en modo **Demo** como hoy.
+- Un botón en la cabecera permite pasar a **Servidor real** y volver a Demo.
+- En modo real, el texto que escribe la persona se envía con `askRouteProposal` al Worker.
+- La respuesta se muestra en el chat con waypoints, fuentes, explicación y avisos.
+- Se puede descargar la propuesta como GPX con `proposalToGpx` (sin guardar nada).
+- Si el Worker falla, se muestra un mensaje claro; nunca se rompe la consola.
+- El modo real consulta `aiHealth` al entrar y muestra si Workers AI / NIM están disponibles.
 
-Contrato del cliente:
-- `export const AI_ENDPOINT = "https://hn-ai.cerca-shopping.workers.dev";`
-- `export const AI_CONTRACT_VERSION = 1;`
-- `export type AiProvider = "workers-ai" | "nim";`
-- `export type AiEvidenceType = "libro" | "catalogo" | "internet" | "pronostico" | "polar";`
-- `export interface AiEvidence { type: AiEvidenceType; ref: string; label?: string; excerpt?: string }`
-- `export interface AiAskInput { message: string; context?: Record<string, unknown>; evidence?: AiEvidence[] }`
-- `export interface AiAnswer { proposal: RouteProposal; provider: AiProvider; model: string; warnings: string[] }`
-- `export type AiErrorCode = "invalid_request" | "rate_limited" | "provider_unavailable" | "invalid_response" | "network";`
-- `export class AiError extends Error { code: AiErrorCode; status?: number }`
-- `export async function askRouteProposal(input: AiAskInput, options?: AiClientOptions): Promise<AiAnswer>`
-- `export async function aiHealth(options?: AiClientOptions): Promise<{ ok: boolean; providers: { workersAi: boolean; nim: boolean } }>`
-- `AiClientOptions = { endpoint?: string; fetchImpl?: typeof fetch; timeoutMs?: number }`
-  (por defecto `AI_ENDPOINT`, `fetch`, 45_000 ms).
+Archivos permitidos:
+- Nuevo `web/src/proto/ai-console-real.ts` (entry que expone el cliente en `window`).
+- Nuevo test de estructura `web/src/proto/ai-console.structure.test.ts` (si aporta).
+- `web/public/proto/ai-console.html` (solo lo necesario para el modo real).
+- `scripts/build-web.sh` (bundle del entry).
+- `SEMAFORO.md` (solo `Status:done` al final).
+- No tocar `web/src/core/ai-client.ts`, `web/src/ui/`, `worker/`, `docs/`, `AGENTS.md`, `queue/`
+  ni los cambios ajenos (`.opencode/`, `BLOCKERS.md`, `sponsors/`).
 
-Comportamiento:
-- `askRouteProposal` hace `POST ${endpoint}/v1/proposal` con `Content-Type: application/json`,
-  body `{ message, context: context ?? {}, evidence: evidence ?? [] }`.
-- Valida la respuesta con `parseRouteProposal` importado de `./route-proposal.ts`; si no valida,
-  `AiError("invalid_response", "La propuesta del servidor no es válida.")`.
-- Exige `provider` `"workers-ai" | "nim"`, `model` string y `warnings` arreglo de strings; si no,
-  `invalid_response`.
-- Traduce errores HTTP: 400 `invalid_request`, 413 `invalid_request`, 429 `rate_limited`,
-  502/503/504 `provider_unavailable`, otros `provider_unavailable`. Mensajes en español
-  rioplatense, sin siglas internas. No incluir cuerpo crudo del servidor.
-- Timeout con `AbortController` y `setTimeout`; al vencer aborta y lanza `AiError("network",
-  "El servidor de IA no respondió a tiempo.")`. Limpiar siempre el timer (`finally`).
-- Error de red/`fetch` rechazado: `AiError("network", "No pude hablar con el servidor de IA.")`.
-- No loggear ni exponer la clave NIM (el front no la tiene).
-- `aiHealth` hace `GET ${endpoint}/health`, exige 200 y `{ ok: true, providers: { workersAi, nim } }`;
-  si falla devuelve `{ ok: false, providers: { workersAi: false, nim: false } }` (no lanza).
-- No persistir nada, no usar `localStorage`, no tocar el DOM.
-
-Tests obligatorios (`node:test`, con `fetchImpl` inyectado, sin red):
-- Éxito: respuesta válida con `RouteProposal` y `sources`; verifica método, URL, headers y body.
-- Propuesta inválida → `invalid_response`.
-- `provider`/`model`/`warnings` inválidos → `invalid_response`.
-- 400, 429, 502 y error de red → códigos correctos.
-- Timeout: `fetchImpl` que nunca resuelve y `timeoutMs` corto → `network`; verificar que aborta.
-- `aiHealth` OK y caído.
-- No usa dependencias nuevas ni `node:test` con red.
+Diseño concreto:
+- `web/src/proto/ai-console-real.ts`:
+  - Importa `AI_ENDPOINT`, `askRouteProposal`, `aiHealth` desde `../core/ai-client.ts`.
+  - Importa `proposalToGpx` desde `../core/route-proposal.ts`.
+  - Expone `window.hnAiReal = { endpoint: AI_ENDPOINT, ask: askRouteProposal, health: aiHealth, gpx: proposalToGpx }`.
+  - Sin DOM, sin estado, sin secretos.
+- `scripts/build-web.sh`: agregar
+  `"$ESBUILD" web/src/proto/ai-console-real.ts --bundle --minify --format=esm --target=es2020 --outfile=web/dist/ai-console-real.js`.
+- `ai-console.html`:
+  - Cargar `<script type="module" src="../ai-console-real.js"></script>`.
+  - Agregar botón `#mode-toggle` en `.head-actions`, antes de “Simular sin red”, con texto
+    “Modo: demo”. Al pasar a real: “Modo: servidor real”; el `eyebrow` pasa a “Capa IA · servidor
+    real” y el chip de demo a “servidor real”. Volver a demo restaura todo.
+  - Mantener el flujo demo existente sin cambios de comportamiento.
+  - En modo real, `resetConversation` muestra una intro distinta y sin escenarios simulados.
+  - En modo real, `sendTyped`:
+    - Bloquea el composer y el botón mientras consulta.
+    - Agrega el mensaje del usuario.
+    - Agrega una burbuja “Consultando el servidor real…”.
+    - Llama `window.hnAiReal.ask({ message: text, evidence: [] })`.
+    - Si responde: reemplaza la burbuja por el resultado.
+    - Si falla: reemplaza por un mensaje de error en español rioplatense, según `error.code`.
+    - Siempre libera composer/botón.
+  - Resultado real:
+    - Título “Propuesta del servidor real”.
+    - `provider` y `model` visibles.
+    - Lista de waypoints: nombre, rol, `lat, lon` con 4 decimales, “obligatorio”/“opcional”.
+    - Fuentes: chips `tipo · ref` (si `label`, `tipo · label (ref)`).
+    - `explanation` como párrafo.
+    - `warnings` como nota.
+    - Botón “Descargar GPX” que usa `window.hnAiReal.gpx(answer.proposal)` y descarga
+      `propuesta-hn.gpx` con `Blob`/`URL.createObjectURL`; botón “Descartar” que quita la tarjeta.
+  - Health: al entrar a real, llamar `window.hnAiReal.health()` y mostrar
+    “Servidor real · Workers AI sí/no · NIM sí/no”. Si falla, “Servidor real sin respuesta”.
+  - Offline: en modo real, “Simular sin red” sigue apagando la consola; al volver, no consultar
+    automáticamente.
+  - No persistir nada, no usar `localStorage`, no guardar conversación.
+- Test de estructura (si se agrega): leer el HTML y verificar que existe `#mode-toggle`, que
+  referencia `../ai-console-real.js` y que el modo por defecto dice “Modo: demo”.
 
 Criterio de aceptación:
-- `cd web && npm test` verde (278 base + nuevos; E13.1 ~60 s, timeout amplio).
-- `source scripts/env.sh && bash scripts/build-web.sh` OK.
-- `npx tsc --noEmit -p web/tsconfig.json` si está disponible; si no, build.
-- Ningún cambio fuera de `web/src/core/ai-client.ts` y `web/src/core/ai-client.test.ts` y este
-  `SEMAFORO.md` (solo `Status:done` al final).
+- `cd web && npm test` verde.
+- `source scripts/env.sh && bash scripts/build-web.sh` OK y existe `web/dist/ai-console-real.js`.
+- `npx tsc --noEmit -p web/tsconfig.json` si está disponible.
+- Probar a mano en local si se puede: abrir `web/dist/proto/ai-console.html`, verificar que abre
+  en Demo, pasar a Servidor real, consultar “La Paloma → Porto Belo, 2 waypoints” y descargar GPX.
+  No usar browser headless.
+- La demo original no cambia al abrir la consola.
 
-Commit: `AI-BE.2: cliente HTTP del Worker de IA`.
+Commit: `AI-FE.3: modo servidor real en la consola IA`.
 
 Al terminar: tests, build, commit, `git push origin main` y escribir `Status:done` como última
 línea de este archivo.
-
-Status:done
