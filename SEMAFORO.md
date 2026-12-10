@@ -1,73 +1,56 @@
 ADELANTE
 
-TAREA ÚNICA: AI-FE.6 — Evidencia de rutas cercanas y mejor fecha.
+TAREA ÚNICA: AI-ROUTE.1 — Propuesta marina sin cruzar tierra.
 
-Contexto: AI-FE.5 ya está deployado. El panel IA manda solo la ruta seleccionada y una evidencia
-mínima, así que “¿cuál es la mejor fecha para ir de Panamá a Miami según Cornell?” no usa la ficha
-AN98 ni sus meses. La cercanía de rutas ya existe (`resolveContext`/`nearestOnTrack`); lo que falta
-es armar el paquete con las rutas del catálogo que corresponden a la pregunta y con los dos
-waypoints de cada ruta que se aproximan a salida y llegada. La IA no debe inventar waypoints: si
-hay ruta del catálogo, usa sus waypoints exactos y cita la fuente.
+Contexto: AI-FE.6 deja la evidencia y la mejor fecha. Falta que la propuesta de la IA no trace una
+recta sobre tierra: el navegante pide una vuelta marina basada en las rutas que ya tiene cargadas.
+La IA no debe calcular waypoints nuevos; el front debe hidratar la propuesta con la geometría del
+catálogo y validar el resultado con la máscara de tierra.
 
 Archivos permitidos:
-- `web/src/core/ai-evidence.ts` (nuevo) y `web/src/core/ai-evidence.test.ts` (nuevo).
-- `web/src/platform/catalog.ts`: si hace falta, cargar facts de varias rutas sin repetir fetch.
-- `web/src/ui/app.ts`: armar evidencia antes de `askRouteProposal` y mostrarla en el estado.
-- `worker/src/prompt.ts` y `worker/test/prompt.test.ts`: reglas de fechas y waypoints.
+- `web/src/core/ai-route.ts` (nuevo) y `web/src/core/ai-route.test.ts` (nuevo).
+- `web/src/core/route-proposal.ts` y `web/src/core/route-proposal.test.ts` si hace falta preservar
+  fuentes al convertir.
+- `web/src/ui/app.ts`: hidratar/validar la respuesta antes de mostrarla y crear la ruta.
 - `SEMAFORO.md`: solo `Status:done` al final.
-- No tocar `docs/`, `AGENTS.md`, `queue/`, `BLOCKERS.md`, `.opencode/`, `sponsors/`,
-  `web/public/proto/`, ni cambios ajenos. No implementar BUG-NAV.1 ni AI-ROUTE.1.
+- No tocar `docs/`, `AGENTS.md`, `queue/`, `BLOCKERS.md`, `.opencode/`, `sponsors/`, ni cambios
+  ajenos. No implementar BUG-NAV.1.
 
-Retrieval (`ai-evidence.ts`, lógica pura):
-- Normalizar texto a minúsculas y sin acentos. Puntuar entradas del índice por coincidencia en
-  `code`, `title`, `from`, `to`, `region` y `searchNames`.
-- `selectEvidenceEntries(index, message, selectedCode?, limit = 3)`: devuelve hasta 3 entradas
-  ordenadas. La ruta seleccionada va primero si existe. Para “Panamá a Miami”, AN98 debe quedar
-  primero; si la dirección no es clara, incluir también AN114 pero detrás.
-- `buildEvidence(details, message, selectedCode?)`: devuelve `AiEvidence[]` con `type:"catalogo"`,
-  `ref` = código, `label` = título y `excerpt` JSON compacto. El excerpt debe incluir:
-  `code`, `title`, `from`, `to`, `when` (`bestEs`, `bestMonths`, `stormsEs`, `stormMonths`,
-  `zones`), `tip`, `chapterTip`, y `nearStartWp`/`nearEndWp` con los dos waypoints de la variante
-  más cercanos a las coordenadas de salida y llegada. Para obtener esas coordenadas, usar el primer
-  y último waypoint de la variante de referencia; si el tramo entre ambos es más chico que la ruta
-  completa, incluir solo los waypoints de ese tramo. No incluir todos los waypoints de todas las
-  variantes si no hacen falta.
-- No inventar datos: si no hay coincidencia, devolver `[]` y dejar que el Worker responda sin
-  fuentes.
+Lógica (`ai-route.ts`, pura):
+- `hydrateProposal(proposal, details, landmask?)` devuelve `{ proposal, warnings }`.
+- Si `proposal.base` coincide con el id de una variante (p. ej. `AN98A`) o con un código de ruta,
+  reemplazar los waypoints del LLM por los waypoints exactos de esa variante del catálogo. Conservar
+  `departureWindow`, `constraints`, `sources` y `explanation`; ajustar `op:"derive"` y `base` al id
+  de la variante. Agregar un aviso si hubo reemplazo.
+- Si no hay `base` o no coincide, validar cada tramo con la máscara de tierra: muestrear el tramo
+  cada ~10 nm y rechazar si algún punto cae en tierra o a menos de 0,5 nm de la costa.
+- Si el tramo cruza tierra, buscar la variante del catálogo cuyos extremos estén más cerca del
+  origen y destino de la propuesta; usar sus waypoints y avisar “Ajusté la propuesta a la ruta
+  AN98A para no cruzar tierra”. Si no hay ninguna variante razonable, devolver `proposal: null` y
+  un aviso claro: no se crea una ruta que cruce tierra.
+- No cargar red dentro de la lógica pura. El DOM/`loadLandmask` queda en la UI.
 
 UI (`app.ts`):
-- En `consultar`, antes de llamar a `askRouteProposal`, seleccionar entradas y cargar sus facts con
-  `loadFact` (o el helper de `platform/catalog.ts`). Armar `evidence` con `buildEvidence`.
-- Poner en `status` un texto breve con las rutas consideradas, por ejemplo
-  `Rutas consideradas: AN98, AN114`, antes de `Consultando…`.
-- Mantener el resto del flujo y el contrato `AiAskInput` sin cambios. No llamar a `/v1/proposal`
-  en tests.
-
-Prompt del Worker:
-- Agregar reglas explícitas: para preguntas de mejor fecha, usar `when.bestMonths`,
-  `when.stormMonths` y los textos `bestEs`/`stormsEs` de la evidencia; devolver
-  `departureWindow` coherente y citar la ruta. No inventar meses ni fuentes.
-- Si la evidencia trae waypoints de una ruta del catálogo, copiarlos exactamente, usar
-  `op:"derive"` y `base` = id de variante (o código de ruta si no hay variante). No inventar
-  coordenadas ni cruzar tierra: elegir una variante del catálogo.
-- Si no hay waypoints en la evidencia, devolver `op:"new"` con origen y destino y explicar que
-  falta una ruta cargada; no rellenar con coordenadas inventadas.
+- Después de `askRouteProposal`, llamar a `hydrateProposal` con los facts ya cargados para la
+  evidencia. Cargar la máscara una sola vez (`loadLandmask`) si hay una propuesta sin base.
+- Mostrar los avisos de hidratación junto a los avisos del servidor.
+- Si `proposal` es `null`, no mostrar “Crear ruta” ni “Descargar GPX”; mostrar el motivo y sugerir
+  elegir una ruta del catálogo.
+- “Crear ruta” y “Descargar GPX” usan la propuesta hidratada, no la cruda del LLM.
 
 Tests/aceptación:
-- `ai-evidence.test.ts` con `web/public/catalog/index.json` y `web/public/catalog/facts/AN.jsonl`:
-  “¿Cuál es la mejor fecha para ir de Panamá a Miami según Cornell?” incluye AN98; el excerpt
-  contiene `bestMonths`, `stormMonths`, `Cristobal` y `Miami`; “panama miami” funciona sin
-  acentos; la ruta seleccionada se incluye; sin coincidencia devuelve `[]`.
-- `worker/test/prompt.test.ts`: el prompt menciona `bestMonths`/`stormMonths`, prohíbe inventar
-  coordenadas y pide usar los waypoints del catálogo.
-- `cd web && npm test` verde; `cd worker && npm test` verde.
-- `source scripts/env.sh && bash scripts/build-web.sh` OK; `bash scripts/budget.sh` OK;
-  `npx tsc --noEmit -p web/tsconfig.json` OK.
-- Commit `AI-FE.6: evidencia de rutas cercanas`, push a `origin/main`.
-- Verificar que `deploy-worker` y `Deploy to GitHub Pages` queden `completed success` para el
-  commit.
+- `ai-route.test.ts`:
+  - propuesta con `base:"AN98A"` y waypoints inventados → usa los waypoints reales de AN98A;
+  - propuesta `new` con un tramo que cruza tierra → se reemplaza por una variante del catálogo o
+    se rechaza con aviso;
+  - propuesta segura sin base → se conserva;
+  - no se pierden `departureWindow`, `sources` ni `explanation`.
+- `cd web && npm test` verde; `bash scripts/build-web.sh`; `bash scripts/budget.sh`;
+  `npx tsc --noEmit -p web/tsconfig.json`.
+- Commit `AI-ROUTE.1: propuesta marina sin cruzar tierra`, push a `origin/main`.
+- Verificar `Deploy to GitHub Pages` en success.
 
 Al terminar: tests, build, commit, push, verificar CI y escribir `Status:done` como última línea
 de este archivo.
 
-Status:done
+Status: ready
