@@ -50,3 +50,5 @@ Tests/aceptación:
 
 Al terminar: tests, build, commit, push, verificar CI y escribir `Status:done` como última línea
 de este archivo.
+
+Status:done
