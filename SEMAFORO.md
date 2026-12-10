@@ -54,3 +54,4 @@ Al terminar: tests, build, commit, push, verificar CI y escribir `Status:done` c
 de este archivo.
 
 Status: ready
+Status:done
