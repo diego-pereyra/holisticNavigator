@@ -232,6 +232,19 @@ test("AI-DATA.2 exporta GPX 1.1 con namespace y extensiones hn:", () => {
   assert.ok(gpx.includes("<name>Salida &amp; &lt;puerto&gt;</name>"));
 });
 
+test("AI-DATA.2 el GPX de departureWindow tiene un solo atributo to", () => {
+  const gpx = proposalToGpx(sampleProposal());
+  const windowTag = /<hn:departureWindow\b[^>]*?\/?>/.exec(gpx);
+  assert.ok(windowTag, "hay <hn:departureWindow>");
+  const tag = windowTag[0];
+  assert.equal((tag.match(/\bto="/g) ?? []).length, 1, "un solo to");
+  assert.equal((tag.match(/\bfrom="/g) ?? []).length, 1, "un solo from");
+
+  const back = parseProposalGpx(gpx);
+  assert.ok(back !== null);
+  assert.deepEqual(back.departureWindow, sampleProposal().departureWindow);
+});
+
 test("AI-DATA.1 GPX sin extensiones hn: nace con waypoints obligatorios", () => {
   const external =
     '<?xml version="1.0"?>' +

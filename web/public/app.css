@@ -2560,3 +2560,68 @@ body[data-hn-sheet="peek"] .hn-sim-badge { display: block; }
     --hn-dock: 560px;
   }
 }
+
+/* Pestaña IA (AI-FE.4): propuesta con confirmación explícita. */
+.hn-ia-intro {
+  font-size: 14px;
+  line-height: 1.4;
+  margin: 0 0 8px;
+}
+.hn-ia-health {
+  margin: 0 0 10px;
+}
+.hn-ia-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hn-ia-input {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  min-height: 72px;
+  font: inherit;
+  font-size: 14px;
+  resize: vertical;
+}
+.hn-ia-status {
+  min-height: 18px;
+  margin: 4px 0 0;
+}
+.hn-ia-result {
+  margin-top: 8px;
+}
+.hn-ia-wps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hn-ia-wp {
+  border-left: 2px solid var(--hn-accent);
+  padding-left: 8px;
+}
+.hn-ia-wp-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+.hn-ia-wp-meta {
+  font-variant-numeric: tabular-nums;
+}
+.hn-ia-source {
+  margin: 4px 0;
+  word-break: break-word;
+}
+.hn-ia-explanation {
+  font-size: 14px;
+  line-height: 1.4;
+  margin: 8px 0;
+}
+.hn-ia-warning {
+  border-left: 2px solid var(--hn-error);
+  padding-left: 8px;
+  margin: 4px 0;
+  font-size: 13px;
+}
+.hn-ia-actions {
+  margin-top: 12px;
+}

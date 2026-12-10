@@ -101,6 +101,7 @@ import { parseRouteFile, importedRouteToGeoJson, type ImportedRoute } from "../c
 import {
   applyOptimizationToOwn,
   copyToOwn,
+  createOwnFromProposal,
   endOwn,
   endOwnEdit,
   loadOwnRoutes,
@@ -113,6 +114,8 @@ import {
   replaceOwnRoute,
   type OwnCtx,
 } from "./routes-own.ts";
+import { AiError, aiHealth, askRouteProposal, type AiAnswer, type AiEvidence } from "../core/ai-client.ts";
+import { proposalToGpx, type ProposalSource, type RouteProposal } from "../core/route-proposal.ts";
 import { navigate, haversineNm, trackLengthNm, pointAlongTrack, type RouteTrack, type NavFix, type LonLat } from "../core/navigation.ts";
 import type { OwnRoute } from "../core/routes-own.ts";
 import { addWaypoint } from "../core/routes-own.ts";
@@ -234,7 +237,7 @@ import {
   type WxLayers,
 } from "./weather.ts";
 
-type TabName = "aqui" | "rutas" | "travesia" | "ajustes" | "datos";
+type TabName = "aqui" | "rutas" | "travesia" | "ia" | "ajustes" | "datos";
 type SheetState = "peek" | "half" | "full";
 // Arranque progresivo (W5.1): el catálogo (índice+cuencas) y la geometría de
 // rutas llegan después de montar el mapa; la hoja muestra el estado mientras tanto.
@@ -2156,6 +2159,7 @@ function renderSheet(ui: UiState, sheet: HTMLElement): void {
     { id: "aqui", label: "Aquí" },
     { id: "rutas", label: "Rutas" },
     { id: "travesia", label: "Travesía" },
+    { id: "ia", label: "IA" },
   ];
   const tabButtons = new Map<TabName, HTMLElement>();
   for (const t of names) {
@@ -2221,14 +2225,16 @@ function renderSheet(ui: UiState, sheet: HTMLElement): void {
   let bodyCleanup: (() => void)[] = [];
   effect(() => {
     const tab = ui.tab();
-    const catalog = ui.catalog();
-    ui.routes();
+    const catalog = tab === "ia" ? null : ui.catalog();
+    if (tab !== "ia") ui.routes();
     for (const d of bodyCleanup) d();
     bodyCleanup = [];
     clear(body);
     untracked(() => {
+      // La IA no depende del catálogo: se rutea antes de loading/failed.
+      if (tab === "ia") renderIa(ui, body, bodyCleanup);
       // Ajustes y Datos no dependen del catálogo: siempre disponibles.
-      if (tab === "ajustes") renderAjustes(ui, body, bodyCleanup);
+      else if (tab === "ajustes") renderAjustes(ui, body, bodyCleanup);
       else if (tab === "datos") renderDatos(ui, body, bodyCleanup);
       else if (catalog === "loading") renderCatalogLoading(body);
       else if (catalog === "failed") renderCatalogFailed(body);
@@ -2248,6 +2254,188 @@ function renderCatalogFailed(body: HTMLElement): void {
   const retry = el("button", { class: "hn-btn" }, "Reintentar");
   retry.addEventListener("click", () => window.hnRetryCatalog?.());
   body.append(retry);
+}
+
+// -------------------------------------------------------------- pestaña IA
+
+function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void {
+  body.append(el("h2", { class: "hn-h2" }, "IA"));
+  body.append(
+    el(
+      "p",
+      { class: "hn-ia-intro" },
+      "Pedí una travesía. Preparo una propuesta; no la aplico sin tu confirmación.",
+    ),
+  );
+
+  const health = el(
+    "p",
+    { class: "hn-muted hn-ia-health" },
+    navigator.onLine === false ? "Sin conexión" : "Consultando servidor…",
+  );
+  body.append(health);
+
+  let alive = true;
+  cleanup.push(() => {
+    alive = false;
+  });
+  if (navigator.onLine !== false) {
+    void aiHealth().then((result) => {
+      if (!alive) return;
+      health.textContent = result.ok
+        ? `Workers AI ${result.providers.workersAi ? "sí" : "no"} · NIM ${result.providers.nim ? "sí" : "no"}`
+        : "Servidor IA sin respuesta";
+    });
+  }
+
+  const form = el("div", { class: "hn-ia-form" });
+  const input = el("textarea", {
+    class: "hn-search hn-ia-input",
+    rows: "3",
+    placeholder: "Ej.: De Buenos Aires a Colonia en marzo, con viento moderado.",
+  });
+  input.setAttribute("aria-label", "Consulta para la IA");
+  const ask = el("button", { class: "hn-btn hn-btn-primary", type: "button" }, "Consultar");
+  const status = el("p", { class: "hn-muted hn-ia-status" });
+  form.append(input, el("div", { class: "hn-actions" }, ask), status);
+  body.append(form);
+
+  const result = el("div", { class: "hn-ia-result" });
+  body.append(result);
+
+  const selected = ui.selected();
+  const entry = selected ? entryOf(ui, selected.code) : null;
+  let busy = false;
+
+  const consultar = async (): Promise<void> => {
+    const message = input.value.trim();
+    if (message === "" || busy) return;
+    busy = true;
+    input.disabled = true;
+    ask.disabled = true;
+    status.textContent = "Consultando…";
+    clear(result);
+
+    const pos = ui.position();
+    const context: Record<string, unknown> = {
+      position: pos ? { lat: pos.lat, lon: pos.lon } : null,
+      month: MONTH_NAME[ui.month() - 1] ?? "",
+    };
+    if (entry) context.route = { code: entry.code, title: entry.title };
+    const evidence: AiEvidence[] = entry
+      ? [{ type: "catalogo", ref: entry.code, label: entry.title }]
+      : [];
+
+    try {
+      const answer = await askRouteProposal({ message, context, evidence });
+      if (!alive) return;
+      status.textContent = "";
+      result.replaceChildren(iaResultCard(ui, result, answer));
+    } catch (err) {
+      if (!alive) return;
+      status.textContent = iaErrorMessage(err);
+    } finally {
+      if (alive) {
+        busy = false;
+        input.disabled = false;
+        ask.disabled = false;
+      }
+    }
+  };
+
+  ask.addEventListener("click", () => void consultar());
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && !ev.shiftKey) {
+      ev.preventDefault();
+      void consultar();
+    }
+  });
+}
+
+function iaErrorMessage(err: unknown): string {
+  if (err instanceof AiError) {
+    switch (err.code) {
+      case "network":
+        return "No pude hablar con el servidor de IA. Revisá la conexión y probá de nuevo.";
+      case "provider_unavailable":
+        return "El servicio de IA no está disponible en este momento. Probá en un rato.";
+      case "rate_limited":
+        return "Hiciste demasiadas consultas. Esperá un momento y volvé a intentar.";
+      case "invalid_request":
+        return "El pedido no es válido. Probá reformular la consulta.";
+      case "invalid_response":
+        return "La propuesta del servidor no es válida. Probá de nuevo.";
+    }
+  }
+  return "No pude consultar la IA. Probá de nuevo.";
+}
+
+function iaSourceLabel(source: ProposalSource): string {
+  return source.label
+    ? `${source.type} · ${source.label} (${source.ref})`
+    : `${source.type} · ${source.ref}`;
+}
+
+function iaResultCard(ui: UiState, host: HTMLElement, answer: AiAnswer): HTMLElement {
+  const proposal: RouteProposal = answer.proposal;
+  const card = el("div", { class: "hn-card hn-ia-card" });
+  card.append(el("div", { class: "hn-card-title" }, "Propuesta"));
+  card.append(
+    el(
+      "p",
+      { class: "hn-muted" },
+      `Proveedor: ${answer.provider === "workers-ai" ? "Workers AI" : "NIM"} · Modelo: ${answer.model}`,
+    ),
+  );
+
+  const wps = el("div", { class: "hn-ia-wps" });
+  for (const w of proposal.waypoints) {
+    const row = el("div", { class: "hn-ia-wp" });
+    row.append(
+      el("div", { class: "hn-ia-wp-name" }, `${w.name} · ${w.role}`),
+      el(
+        "div",
+        { class: "hn-muted hn-ia-wp-meta" },
+        `${w.lat.toFixed(4)}, ${w.lon.toFixed(4)} · ${w.mandatory ? "obligatorio" : "opcional"}`,
+      ),
+    );
+    wps.append(row);
+  }
+  card.append(wps);
+
+  if (proposal.sources.length > 0) {
+    card.append(el("h3", { class: "hn-h3" }, "Fuentes"));
+    for (const source of proposal.sources) {
+      card.append(el("div", { class: "hn-muted hn-ia-source" }, iaSourceLabel(source)));
+    }
+  }
+
+  if (proposal.explanation) {
+    card.append(el("p", { class: "hn-ia-explanation" }, proposal.explanation));
+  }
+  if (answer.warnings.length > 0) {
+    card.append(el("h3", { class: "hn-h3" }, "Avisos"));
+    for (const warning of answer.warnings) {
+      card.append(el("p", { class: "hn-ia-warning" }, warning));
+    }
+  }
+
+  const actions = el("div", { class: "hn-actions hn-ia-actions" });
+  const crear = el("button", { class: "hn-btn hn-btn-primary", type: "button" }, "Crear ruta");
+  crear.addEventListener("click", () => {
+    createOwnFromProposal(ownCtx(ui), proposal);
+    ui.tab.set("rutas");
+    if (ui.sheet() === "peek") ui.sheet.set("half");
+  });
+  const gpx = el("button", { class: "hn-btn", type: "button" }, "Descargar GPX");
+  gpx.addEventListener("click", () => {
+    downloadText("propuesta-ia.gpx", "application/gpx+xml", proposalToGpx(proposal));
+  });
+  const descartar = el("button", { class: "hn-btn", type: "button" }, "Descartar");
+  descartar.addEventListener("click", () => clear(host));
+  actions.append(crear, gpx, descartar);
+  card.append(el("p", { class: "hn-muted" }, "La ruta original no se modifica."), actions);
+  return card;
 }
 
 // ----------------------------------------------------------- pestaña Aquí

@@ -26,6 +26,7 @@ import {
   type OwnRoute,
 } from "../core/routes-own.ts";
 import { parseRouteFile } from "../core/gpx.ts";
+import { proposalToOwnRoute, type RouteProposal } from "../core/route-proposal.ts";
 import { downloadText, pickTextFile } from "../platform/download.ts";
 import {
   deleteOwnRoute as deleteOwnRouteFromStore,
@@ -83,6 +84,14 @@ export function startOwnCreate(ctx: OwnCtx): void {
 export function openOwnEditor(ctx: OwnCtx, route: OwnRoute): void {
   ownEdit.set(route);
   ctx.open(route);
+}
+
+export function createOwnFromProposal(ctx: OwnCtx, proposal: RouteProposal): OwnRoute {
+  const route = proposalToOwnRoute(proposal, newId());
+  ownRoutes.update((list) => [route, ...list]);
+  void saveOwnRoute(ctx.store, route);
+  openOwnEditor(ctx, route);
+  return route;
 }
 
 export function endOwnEdit(): void {
