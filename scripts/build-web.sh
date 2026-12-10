@@ -34,6 +34,11 @@ mkdir -p web/dist
 "$ESBUILD" web/src/core/routing/isochrones.worker.ts --bundle --minify --format=esm --target=es2020 \
   --outfile=web/dist/isochrones.worker.js
 
+# Consola IA en modo "servidor real" (AI-FE.3): bundle aparte que expone el
+# cliente puro en `window.hnAiReal`. La consola abre en demo; el modo real es opt-in.
+"$ESBUILD" web/src/proto/ai-console-real.ts --bundle --minify --format=esm --target=es2020 \
+  --outfile=web/dist/ai-console-real.js
+
 cp -R web/public/. web/dist/
 # Worker de MapLibre (archivo aparte, ver main.ts)
 cp web/node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs web/dist/

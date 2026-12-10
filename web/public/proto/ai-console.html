@@ -187,6 +187,7 @@
       font-weight: 700; font-size: 12px; cursor: pointer;
     }
     .net-btn:hover { border-color: var(--ia); }
+    body.mode-real #mode-toggle { border-color: var(--ia); color: #c8e9f5; }
     body.offline .net-btn { border-color: rgba(255, 23, 68, 0.55); color: #ffccd5; }
     .close-btn {
       width: 44px; height: 44px;
@@ -519,6 +520,7 @@
         <h1 id="console-title">Consola IA</h1>
       </div>
       <div class="head-actions">
+        <button class="net-btn" id="mode-toggle" type="button">Modo: demo</button>
         <button class="net-btn" id="net-toggle" type="button">Simular sin red</button>
         <button class="close-btn" id="close-console" type="button" aria-label="Cerrar consola">×</button>
       </div>
@@ -572,6 +574,9 @@
       var launcher = document.getElementById("launcher");
       var closeBtn = document.getElementById("close-console");
       var netBtn = document.getElementById("net-toggle");
+      var modeBtn = document.getElementById("mode-toggle");
+      var eyebrow = document.querySelector(".console-head .eyebrow");
+      var demoChip = document.querySelector(".context-bar .demo-chip");
       var composer = document.getElementById("composer-input");
       var sendBtn = document.getElementById("send-btn");
       var polarToggle = document.getElementById("polar-toggle");
@@ -582,6 +587,7 @@
 
       var state = {
         offline: false,
+        mode: "demo",
         polarLoaded: true,
         phase: "idle",
         departWindow: "29/12 · 06:00 → 30/12 · 12:00",
@@ -652,6 +658,156 @@
         return wrap;
       }
 
+      /* ---------- modo servidor real (opt-in) ---------- */
+      function setBubble(bubble, children) {
+        bubble.replaceChildren();
+        (children || []).forEach(function (child) {
+          if (child != null) bubble.append(child);
+        });
+      }
+
+      function setBusy(on) {
+        composer.disabled = on || state.offline;
+        sendBtn.disabled = on || state.offline;
+      }
+
+      function errorMessage(error) {
+        var code = error && error.code;
+        if (code === "invalid_request") return "El pedido no es válido. Probá aclarando origen, destino y fechas.";
+        if (code === "rate_limited") return "Hiciste demasiadas consultas. Esperá un momento y probá de nuevo.";
+        if (code === "provider_unavailable") return "El servidor de IA no está disponible en este momento. Probá de nuevo en un rato.";
+        if (code === "invalid_response") return "El servidor devolvió una propuesta que no pude interpretar.";
+        if (code === "network") return "No pude comunicarme con el servidor de IA. Revisá la conexión.";
+        return "No pude obtener la propuesta del servidor. Probá de nuevo.";
+      }
+
+      function sourceLabel(src) {
+        return src.label
+          ? src.type + " · " + src.label + " (" + src.ref + ")"
+          : src.type + " · " + src.ref;
+      }
+
+      function realResult(answer) {
+        var card = h("div", { class: "preview" });
+        var head = h("div", { class: "preview-head" });
+        head.append(
+          h("span", { text: "Propuesta del servidor real" }),
+          h("span", { class: "demo-chip", text: answer.provider })
+        );
+        var bodyEl = h("div", { class: "preview-body" });
+
+        bodyEl.append(kv("Proveedor", answer.provider));
+        bodyEl.append(kv("Modelo", answer.model));
+
+        var wpList = h("div", { class: "wp-list" });
+        answer.proposal.waypoints.forEach(function (wp) {
+          var text = wp.name + " · " + wp.role + " · " +
+            wp.lat.toFixed(4) + ", " + wp.lon.toFixed(4) + " · " +
+            (wp.mandatory ? "obligatorio" : "opcional");
+          wpList.append(h("span", { class: "wp", text: text }));
+        });
+        bodyEl.append(kvNode("Waypoints", wpList));
+
+        var sources = h("div", { class: "src-chips" });
+        (answer.proposal.sources || []).forEach(function (src) {
+          sources.append(h("span", { class: "src " + src.type, text: sourceLabel(src) }));
+        });
+        bodyEl.append(
+          kvNode("Fuentes", sources.childNodes.length > 0 ? sources : paragraph("Sin fuentes cargadas.", "note"))
+        );
+
+        if (answer.proposal.explanation) {
+          bodyEl.append(kvNode("Explicación", paragraph(answer.proposal.explanation)));
+        }
+
+        if (answer.warnings && answer.warnings.length > 0) {
+          bodyEl.append(kvNode("Avisos", paragraph(answer.warnings.join(" "), "note")));
+        }
+
+        var foot = h("div", { class: "preview-foot" });
+        var downloadBtn = pill("Descargar GPX", null, null, "primary");
+        var discardBtn = pill("Descartar", null);
+        downloadBtn.addEventListener("click", function () {
+          var api = window.hnAiReal;
+          if (!api) return;
+          var gpx = api.gpx(answer.proposal);
+          var url = URL.createObjectURL(new Blob([gpx], { type: "application/gpx+xml" }));
+          var link = h("a", { href: url, download: "propuesta-hn.gpx" });
+          document.body.append(link);
+          link.click();
+          link.remove();
+          setTimeout(function () { URL.revokeObjectURL(url); }, 0);
+        });
+        discardBtn.addEventListener("click", function () {
+          card.remove();
+        });
+        foot.append(downloadBtn, discardBtn);
+
+        card.append(head, bodyEl, foot);
+        return card;
+      }
+
+      function checkHealth() {
+        var bubble = addAi(null, [paragraph("Servidor real · consultando estado…", "note")]);
+        var api = window.hnAiReal;
+        if (!api) {
+          setBubble(bubble, [paragraph("Servidor real sin respuesta.", "note")]);
+          return;
+        }
+        Promise.resolve()
+          .then(function () { return api.health(); })
+          .then(function (health) {
+            var text;
+            if (health && health.ok && health.providers) {
+              text = "Servidor real · Workers AI " +
+                (health.providers.workersAi ? "sí" : "no") +
+                " · NIM " + (health.providers.nim ? "sí" : "no");
+            } else {
+              text = "Servidor real sin respuesta.";
+            }
+            setBubble(bubble, [paragraph(text, "note")]);
+          })
+          .catch(function () {
+            setBubble(bubble, [paragraph("Servidor real sin respuesta.", "note")]);
+          });
+      }
+
+      function sendReal(text) {
+        composer.value = "";
+        addUser(text);
+        setBusy(true);
+        var bubble = addAi(null, [paragraph("Consultando el servidor real…", "note")]);
+        var api = window.hnAiReal;
+        if (!api) {
+          setBubble(bubble, [paragraph("No pude cargar el cliente del servidor real. Recargá la página y probá de nuevo.")]);
+          setBusy(false);
+          return;
+        }
+        Promise.resolve()
+          .then(function () { return api.ask({ message: text, evidence: [] }); })
+          .then(function (answer) {
+            setBubble(bubble, [realResult(answer)]);
+          })
+          .catch(function (error) {
+            setBubble(bubble, [paragraph(errorMessage(error))]);
+          })
+          .then(function () {
+            setBusy(false);
+            scrollChat();
+          });
+      }
+
+      function setMode(mode) {
+        state.mode = mode;
+        var real = mode === "real";
+        body.classList.toggle("mode-real", real);
+        modeBtn.textContent = real ? "Modo: servidor real" : "Modo: demo";
+        eyebrow.textContent = real ? "Capa IA · servidor real" : "Capa IA · demo";
+        if (demoChip) demoChip.textContent = real ? "servidor real" : "demo";
+        resetConversation();
+        if (real && !state.offline) checkHealth();
+      }
+
       /* ---------- datos de la demo ---------- */
       var scenarios = [
         {
@@ -709,6 +865,14 @@
         body.classList.remove("route-created");
         ownRoutes.replaceChildren(h("li", { class: "empty", text: "Todavía no hay rutas propias." }));
         fichaNote.hidden = true;
+
+        if (state.mode === "real") {
+          addAi(null, [
+            paragraph("Hola. Estás en modo servidor real: lo que escribas se consulta al servidor de IA y la respuesta vuelve con waypoints, fuentes y explicación."),
+            paragraph("Nada se guarda: al cerrar la consola se descarta la conversación. Si no querés consultar, volvé a Modo: demo.", "note")
+          ]);
+          return;
+        }
 
         addAi(null, [
           paragraph("Hola. Preparo rutas nuevas a pedido. Tomo la polar del barco del contexto y uso el libro, el catálogo e Internet como fuentes. El motor de ruteo es una herramienta auditable; la recomendación es mía."),
@@ -1029,6 +1193,10 @@
         setOffline(!state.offline);
       });
 
+      modeBtn.addEventListener("click", function () {
+        setMode(state.mode === "real" ? "demo" : "real");
+      });
+
       polarToggle.addEventListener("change", function () {
         state.polarLoaded = polarToggle.checked;
         ctxSpeed.textContent = polarToggle.checked
@@ -1041,6 +1209,10 @@
         if (state.offline) return;
         var text = composer.value.trim();
         if (!text) return;
+        if (state.mode === "real") {
+          sendReal(text);
+          return;
+        }
         if (state.phase !== "idle") {
           composer.value = "";
           addUser(text);
@@ -1075,5 +1247,7 @@
       closeBtn.focus();
     })();
   </script>
+
+  <script type="module" src="../ai-console-real.js"></script>
 </body>
 </html>
