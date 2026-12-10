@@ -116,6 +116,8 @@ import {
 } from "./routes-own.ts";
 import { AiError, aiHealth, askRouteProposal, type AiAnswer, type AiEvidence } from "../core/ai-client.ts";
 import { proposalToGpx, type ProposalSource, type RouteProposal } from "../core/route-proposal.ts";
+import { hydrateProposal } from "../core/ai-route.ts";
+import { loadLandmask, type Landmask } from "../core/routing/landmask.ts";
 import { navigate, haversineNm, trackLengthNm, pointAlongTrack, type RouteTrack, type NavFix, type LonLat } from "../core/navigation.ts";
 import type { OwnRoute } from "../core/routes-own.ts";
 import { addWaypoint } from "../core/routes-own.ts";
@@ -2333,12 +2335,14 @@ function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void
       : "Consultando…";
 
     let evidence: AiEvidence[] = [];
+    let details: RouteDetail[] = [];
     if (candidates.length > 0) {
       try {
-        const details = await loadFacts(candidates.map((e) => ({ chapter: e.chapter, code: e.code })));
+        details = await loadFacts(candidates.map((e) => ({ chapter: e.chapter, code: e.code })));
         evidence = buildEvidence(details, message, selectedCode);
       } catch {
         // Sin facts no inventamos evidencia: el Worker responde sin fuentes.
+        details = [];
         evidence = [];
       }
     }
@@ -2346,8 +2350,24 @@ function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void
     try {
       const answer = await askRouteProposal({ message, context, evidence });
       if (!alive) return;
+      let landmask: Landmask | undefined;
+      if (!proposalBaseInCatalog(answer.proposal.base, details)) {
+        status.textContent = "Validando la propuesta con la máscara de tierra…";
+        try {
+          landmask = await getLandmask();
+        } catch {
+          landmask = undefined;
+        }
+        if (!alive) return;
+      }
+      const hydrated = hydrateProposal(answer.proposal, details, landmask);
       status.textContent = "";
-      result.replaceChildren(iaResultCard(ui, result, answer));
+      result.replaceChildren(
+        iaResultCard(ui, result, answer, hydrated.proposal, [
+          ...answer.warnings,
+          ...hydrated.warnings,
+        ]),
+      );
     } catch (err) {
       if (!alive) return;
       status.textContent = iaErrorMessage(err);
@@ -2367,6 +2387,30 @@ function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void
       void consultar();
     }
   });
+}
+
+// AI-ROUTE.1 — la máscara de tierra se pide una sola vez por sesión.
+let landmaskPromise: Promise<Landmask> | null = null;
+
+function getLandmask(): Promise<Landmask> {
+  if (!landmaskPromise) {
+    landmaskPromise = loadLandmask(document.baseURI).catch((err: unknown) => {
+      landmaskPromise = null;
+      throw err;
+    });
+  }
+  return landmaskPromise;
+}
+
+function proposalBaseInCatalog(base: string | null, details: RouteDetail[]): boolean {
+  if (!base) return false;
+  const key = base.trim().toUpperCase();
+  if (key === "") return false;
+  return details.some(
+    (detail) =>
+      detail.code.trim().toUpperCase() === key ||
+      detail.variants.some((variant) => variant.id.trim().toUpperCase() === key),
+  );
 }
 
 function iaErrorMessage(err: unknown): string {
@@ -2393,8 +2437,13 @@ function iaSourceLabel(source: ProposalSource): string {
     : `${source.type} · ${source.ref}`;
 }
 
-function iaResultCard(ui: UiState, host: HTMLElement, answer: AiAnswer): HTMLElement {
-  const proposal: RouteProposal = answer.proposal;
+function iaResultCard(
+  ui: UiState,
+  host: HTMLElement,
+  answer: AiAnswer,
+  maybeProposal: RouteProposal | null,
+  warnings: string[],
+): HTMLElement {
   const card = el("div", { class: "hn-card hn-ia-card" });
   card.append(el("div", { class: "hn-card-title" }, "Propuesta"));
   card.append(
@@ -2405,6 +2454,29 @@ function iaResultCard(ui: UiState, host: HTMLElement, answer: AiAnswer): HTMLEle
     ),
   );
 
+  if (!maybeProposal) {
+    if (warnings.length > 0) {
+      card.append(el("h3", { class: "hn-h3" }, "Avisos"));
+      for (const warning of warnings) {
+        card.append(el("p", { class: "hn-ia-warning" }, warning));
+      }
+    }
+    card.append(
+      el(
+        "p",
+        { class: "hn-muted" },
+        "No se crea una ruta que cruce tierra. Elegí una ruta del catálogo o reformulá la consulta.",
+      ),
+    );
+    const noActions = el("div", { class: "hn-actions hn-ia-actions" });
+    const descartarSinRuta = el("button", { class: "hn-btn", type: "button" }, "Descartar");
+    descartarSinRuta.addEventListener("click", () => clear(host));
+    noActions.append(descartarSinRuta);
+    card.append(noActions);
+    return card;
+  }
+
+  const proposal: RouteProposal = maybeProposal;
   const wps = el("div", { class: "hn-ia-wps" });
   for (const w of proposal.waypoints) {
     const row = el("div", { class: "hn-ia-wp" });
@@ -2430,9 +2502,9 @@ function iaResultCard(ui: UiState, host: HTMLElement, answer: AiAnswer): HTMLEle
   if (proposal.explanation) {
     card.append(el("p", { class: "hn-ia-explanation" }, proposal.explanation));
   }
-  if (answer.warnings.length > 0) {
+  if (warnings.length > 0) {
     card.append(el("h3", { class: "hn-h3" }, "Avisos"));
-    for (const warning of answer.warnings) {
+    for (const warning of warnings) {
       card.append(el("p", { class: "hn-ia-warning" }, warning));
     }
   }
