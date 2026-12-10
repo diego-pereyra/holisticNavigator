@@ -31,6 +31,15 @@ test("AI-FE.4 renderIa consulta por el cliente puro, sin fetch directo", () => {
   );
 });
 
+test("AI-FE.5 crear ruta se deshabilita antes de crear", () => {
+  const card = functionBody(app, "iaResultCard");
+  const disabled = card.indexOf("crear.disabled = true");
+  const create = card.indexOf("createOwnFromProposal(ownCtx(ui), proposal)");
+  assert.ok(disabled >= 0, "deshabilita el botón Crear ruta");
+  assert.ok(create >= 0, "crea la ruta propia");
+  assert.ok(disabled < create, "deshabilita antes de crear");
+});
+
 test("AI-FE.4 la IA se rutea antes de los estados del catálogo", () => {
   const sheet = functionBody(app, "renderSheet");
   const ia = sheet.indexOf('tab === "ia"');

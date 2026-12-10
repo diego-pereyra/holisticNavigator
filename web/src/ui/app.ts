@@ -2423,6 +2423,7 @@ function iaResultCard(ui: UiState, host: HTMLElement, answer: AiAnswer): HTMLEle
   const actions = el("div", { class: "hn-actions hn-ia-actions" });
   const crear = el("button", { class: "hn-btn hn-btn-primary", type: "button" }, "Crear ruta");
   crear.addEventListener("click", () => {
+    crear.disabled = true;
     createOwnFromProposal(ownCtx(ui), proposal);
     ui.tab.set("rutas");
     if (ui.sheet() === "peek") ui.sheet.set("half");
