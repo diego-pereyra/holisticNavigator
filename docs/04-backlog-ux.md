@@ -666,6 +666,24 @@ E15.2 SignalK → E15.3 AIS → E14.1–E14.4 cartas propias y NOAA ENC → E16 
 de carta → ADR-010 Capacitor (segundo plano, NMEA TCP).
 
 ---
+## Errores detectados (registro, sin prioridad asignada)
+
+### BUG-NAV.1 — El próximo waypoint no sigue el rumbo al destino
+**Reportado:** 2026-12-10.
+**Síntoma:** al pedir o activar una ruta y estar cerca de ella, la navegación marca el waypoint
+más cercano —a veces uno ya pasado— en vez del siguiente waypoint en el sentido de avance hacia
+el destino.
+**Qué debería hacer:** tomar como referencia los dos waypoints de la ruta que se aproximan a las
+coordenadas de salida y llegada, y en navegación marcar siempre el próximo waypoint hacia el
+destino, no el más cercano detrás.
+**Causa probable:** `navigate()` en `web/src/core/navigation.ts` cae al endpoint más cercano cuando
+la proyección queda fuera de un tramo; no distingue si ese punto ya quedó atrás.
+**Archivos:** `web/src/core/navigation.ts`, `web/src/core/navigation.test.ts`; revisar el uso en
+`web/src/ui/app.ts`.
+**Aceptación:** tests con posición antes del primer waypoint, sobre un tramo, pasado un waypoint y
+cerca de un waypoint: el `nextIndex` debe ser el siguiente hacia destino y nunca uno ya pasado.
+
+---
 ## UX pendiente — arquitectura de menús y usabilidad (sin prioridad)
 
 Sugerencias de usabilidad para revisar cuando se tenga prioridad. Basadas en estándares IMO/ECDIS,
