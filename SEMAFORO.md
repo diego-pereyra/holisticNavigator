@@ -1,83 +1,83 @@
 ADELANTE
 
-TAREA ÚNICA: AI-FE.3 — Modo “servidor real” opt-in en la consola IA.
+TAREA ÚNICA: AI-FE.4 — Panel IA dentro de la app real.
 
-Contexto: el Worker `https://hn-ai.cerca-shopping.workers.dev` ya está deployado y el CI carga
-el secreto NIM (`/health` da `workersAi:true` y `nim:true`). El cliente puro
-`web/src/core/ai-client.ts` ya existe y tiene tests. La consola `web/public/proto/ai-console.html`
-sigue siendo una demo simulada. Esta tarea agrega un modo real **sin cambiar el modo demo por
-defecto**; la demo visual que se está validando debe quedar intacta al abrir la consola.
-
-Objetivo:
-- La consola abre en modo **Demo** como hoy.
-- Un botón en la cabecera permite pasar a **Servidor real** y volver a Demo.
-- En modo real, el texto que escribe la persona se envía con `askRouteProposal` al Worker.
-- La respuesta se muestra en el chat con waypoints, fuentes, explicación y avisos.
-- Se puede descargar la propuesta como GPX con `proposalToGpx` (sin guardar nada).
-- Si el Worker falla, se muestra un mensaje claro; nunca se rompe la consola.
-- El modo real consulta `aiHealth` al entrar y muestra si Workers AI / NIM están disponibles.
+Contexto: el Worker `hn-ai` está deployado (`/health` con `workersAi:true` y `nim:true`), el
+cliente puro `web/src/core/ai-client.ts` ya existe y la consola demo ya tiene modo real opt-in.
+Falta llevar la IA a la app: una pestaña “IA” en la hoja, consultar el Worker, mostrar la
+propuesta y crear una ruta propia **solo con confirmación explícita**. No se toca la consola
+demo ni el Worker.
 
 Archivos permitidos:
-- Nuevo `web/src/proto/ai-console-real.ts` (entry que expone el cliente en `window`).
-- Nuevo test de estructura `web/src/proto/ai-console.structure.test.ts` (si aporta).
-- `web/public/proto/ai-console.html` (solo lo necesario para el modo real).
-- `scripts/build-web.sh` (bundle del entry).
-- `SEMAFORO.md` (solo `Status:done` al final).
-- No tocar `web/src/core/ai-client.ts`, `web/src/ui/`, `worker/`, `docs/`, `AGENTS.md`, `queue/`
-  ni los cambios ajenos (`.opencode/`, `BLOCKERS.md`, `sponsors/`).
+- `web/src/ui/app.ts`: pestaña `ia`, `renderIa`, ruteo en `renderSheet`, imports.
+- `web/src/ui/routes-own.ts`: `createOwnFromProposal` (usa `proposalToOwnRoute`).
+- `web/src/core/route-proposal.ts`: corregir el atributo `to` duplicado en `proposalToGpx`.
+- `web/src/core/route-proposal.test.ts`: test del GPX válido.
+- `web/src/ui/ia.structure.test.ts` (nuevo, si aporta): guardia de estructura.
+- `web/public/app.css`: estilos del panel IA.
+- `SEMAFORO.md`: solo `Status:done` al final.
+- No tocar `web/public/proto/`, `worker/`, `docs/`, `AGENTS.md`, `queue/`, ni cambios ajenos
+  (`.opencode/`, `BLOCKERS.md`, `sponsors/`).
 
-Diseño concreto:
-- `web/src/proto/ai-console-real.ts`:
-  - Importa `AI_ENDPOINT`, `askRouteProposal`, `aiHealth` desde `../core/ai-client.ts`.
-  - Importa `proposalToGpx` desde `../core/route-proposal.ts`.
-  - Expone `window.hnAiReal = { endpoint: AI_ENDPOINT, ask: askRouteProposal, health: aiHealth, gpx: proposalToGpx }`.
-  - Sin DOM, sin estado, sin secretos.
-- `scripts/build-web.sh`: agregar
-  `"$ESBUILD" web/src/proto/ai-console-real.ts --bundle --minify --format=esm --target=es2020 --outfile=web/dist/ai-console-real.js`.
-- `ai-console.html`:
-  - Cargar `<script type="module" src="../ai-console-real.js"></script>`.
-  - Agregar botón `#mode-toggle` en `.head-actions`, antes de “Simular sin red”, con texto
-    “Modo: demo”. Al pasar a real: “Modo: servidor real”; el `eyebrow` pasa a “Capa IA · servidor
-    real” y el chip de demo a “servidor real”. Volver a demo restaura todo.
-  - Mantener el flujo demo existente sin cambios de comportamiento.
-  - En modo real, `resetConversation` muestra una intro distinta y sin escenarios simulados.
-  - En modo real, `sendTyped`:
-    - Bloquea el composer y el botón mientras consulta.
-    - Agrega el mensaje del usuario.
-    - Agrega una burbuja “Consultando el servidor real…”.
-    - Llama `window.hnAiReal.ask({ message: text, evidence: [] })`.
-    - Si responde: reemplaza la burbuja por el resultado.
-    - Si falla: reemplaza por un mensaje de error en español rioplatense, según `error.code`.
-    - Siempre libera composer/botón.
-  - Resultado real:
-    - Título “Propuesta del servidor real”.
-    - `provider` y `model` visibles.
-    - Lista de waypoints: nombre, rol, `lat, lon` con 4 decimales, “obligatorio”/“opcional”.
-    - Fuentes: chips `tipo · ref` (si `label`, `tipo · label (ref)`).
-    - `explanation` como párrafo.
-    - `warnings` como nota.
-    - Botón “Descargar GPX” que usa `window.hnAiReal.gpx(answer.proposal)` y descarga
-      `propuesta-hn.gpx` con `Blob`/`URL.createObjectURL`; botón “Descartar” que quita la tarjeta.
-  - Health: al entrar a real, llamar `window.hnAiReal.health()` y mostrar
-    “Servidor real · Workers AI sí/no · NIM sí/no”. Si falla, “Servidor real sin respuesta”.
-  - Offline: en modo real, “Simular sin red” sigue apagando la consola; al volver, no consultar
-    automáticamente.
-  - No persistir nada, no usar `localStorage`, no guardar conversación.
-- Test de estructura (si se agrega): leer el HTML y verificar que existe `#mode-toggle`, que
-  referencia `../ai-console-real.js` y que el modo por defecto dice “Modo: demo”.
+Bug obligatorio en `proposalToGpx`:
+- En el bloque de `departureWindow.to` se hace `windowAttrs.push(...)` dos veces. Dejar una sola
+  y agregar un test que verifique que `<hn:departureWindow ...>` tiene exactamente un `to="..."`
+  y que el GPX sigue haciendo round-trip con `parseProposalGpx`.
 
-Criterio de aceptación:
+UI:
+- `type TabName` incluye `"ia"`.
+- En `renderSheet`, la pestaña `ia` se renderiza **antes** de los estados de catálogo
+  (`loading`/`failed`), porque la IA no depende del catálogo.
+- En `names` agregar `{ id: "ia", label: "IA" }` al final (después de Travesía).
+- `renderIa(ui, body, cleanup)`:
+  - Intro breve: “Pedí una travesía. Preparo una propuesta; no la aplico sin tu confirmación.”
+  - Estado de conexión: usa `aiHealth()` al montar; muestra “Workers AI sí/no · NIM sí/no” o
+    “Servidor IA sin respuesta”. Si `navigator.onLine === false`, muestra “Sin conexión”.
+  - Campo de texto (textarea o input) con placeholder de ejemplo y botón “Consultar”.
+  - Al consultar:
+    - No consultar si el texto está vacío o si ya hay una consulta en curso.
+    - Deshabilitar campo y botón; mostrar “Consultando…”.
+    - Construir `context` con posición actual (`{lat, lon}` o `null`), mes (`MONTH_NAME`) y ruta
+      seleccionada (`{code, title}` si existe).
+    - Construir `evidence`: si hay ruta del catálogo seleccionada, un único
+      `{type:"catalogo", ref: code, label: title}`; si no, `[]`.
+    - Llamar `askRouteProposal({message, context, evidence})`.
+    - En error, mostrar mensaje claro en español rioplatense según `AiError.code`; nunca romper
+      la app. `network`/`provider_unavailable`/`rate_limited`/`invalid_request`/`invalid_response`.
+    - Al salir de la pestaña, ignorar respuestas tardías (`cleanup` con flag `alive`).
+  - Resultado:
+    - Proveedor y modelo.
+    - Waypoints: nombre, rol, `lat, lon` con 4 decimales, obligatorio/opcional.
+    - Fuentes: `tipo · ref` o `tipo · label (ref)`.
+    - `explanation` y `warnings` si existen.
+    - Botón “Crear ruta” (primario): llama `createOwnFromProposal(ownCtx(ui), proposal)`, cambia
+      a la pestaña “Rutas” y deja abierta la ficha de la ruta nueva. Aclarar que la ruta original
+      no se modifica.
+    - Botón “Descargar GPX”: `proposalToGpx(proposal)` + `downloadText("propuesta-ia.gpx",
+      "application/gpx+xml", gpx)`.
+    - Botón “Descartar”: limpia el resultado.
+  - No persistir prompts, respuestas ni conversación. No `localStorage`.
+
+`createOwnFromProposal(ctx, proposal)` en `web/src/ui/routes-own.ts`:
+- Importa `proposalToOwnRoute` y `type RouteProposal`.
+- Crea con `newId()`, agrega a `ownRoutes`, guarda con `saveOwnRoute(ctx.store, r)` y llama
+  `openOwnEditor(ctx, r)`. Devuelve la ruta.
+
+Estilos:
+- Agregar en `web/public/app.css` clases acotadas `.hn-ia...` usando variables existentes
+  (`--hn-panel-2`, `--hn-line`, `--hn-muted`, `--hn-accent`, `--hn-error`). El textarea no debe
+  romper el ancho de la hoja. Los botones usan `hn-btn`/`hn-btn-primary`.
+
+Tests/aceptación:
 - `cd web && npm test` verde.
-- `source scripts/env.sh && bash scripts/build-web.sh` OK y existe `web/dist/ai-console-real.js`.
+- `source scripts/env.sh && bash scripts/build-web.sh` OK.
+- `bash scripts/budget.sh` OK si aplica.
 - `npx tsc --noEmit -p web/tsconfig.json` si está disponible.
-- Probar a mano en local si se puede: abrir `web/dist/proto/ai-console.html`, verificar que abre
-  en Demo, pasar a Servidor real, consultar “La Paloma → Porto Belo, 2 waypoints” y descargar GPX.
-  No usar browser headless.
-- La demo original no cambia al abrir la consola.
+- Test de estructura: existe la pestaña `ia`, `renderIa`, `createOwnFromProposal`, y `renderIa`
+  usa `askRouteProposal` sin `fetch(` directo.
+- No browser headless.
 
-Commit: `AI-FE.3: modo servidor real en la consola IA`.
+Commit: `AI-FE.4: panel IA en la app`.
 
 Al terminar: tests, build, commit, `git push origin main` y escribir `Status:done` como última
 línea de este archivo.
-
-Status:done
