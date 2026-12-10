@@ -55,3 +55,18 @@ test("el prompt no incluye secretos ni nombres de variables sensibles", () => {
   assert.ok(!all.includes("integrate.api.nvidia.com"));
   assert.ok(!all.includes("Bearer"));
 });
+
+test("el prompt guía fechas con bestMonths/stormMonths y prohíbe inventar", () => {
+  const system = buildMessages(input)[0]?.content ?? "";
+  assert.match(system, /bestMonths/);
+  assert.match(system, /stormMonths/);
+  assert.match(system, /departureWindow/);
+  assert.match(system, /No inventes meses ni fuentes/);
+});
+
+test("el prompt exige usar waypoints del catálogo y no inventar coordenadas", () => {
+  const system = buildMessages(input)[0]?.content ?? "";
+  assert.match(system, /copiá esos waypoints exactamente/);
+  assert.match(system, /No inventes coordenadas/);
+  assert.match(system, /no rellenes con coordenadas inventadas/);
+});

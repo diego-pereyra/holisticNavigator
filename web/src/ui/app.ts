@@ -164,7 +164,8 @@ import {
 } from "../core/voyage.ts";
 import { voyageToGpx } from "../core/gpx.ts";
 import { sunTimes } from "../core/sun.ts";
-import { loadFact } from "../platform/catalog.ts";
+import { loadFact, loadFacts } from "../platform/catalog.ts";
+import { buildEvidence, selectEvidenceEntries } from "../core/ai-evidence.ts";
 import { beep } from "../platform/sound.ts";
 import { KEYS, type KeyValueStore } from "../platform/store.ts";
 import {
@@ -2313,7 +2314,6 @@ function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void
     busy = true;
     input.disabled = true;
     ask.disabled = true;
-    status.textContent = "Consultando…";
     clear(result);
 
     const pos = ui.position();
@@ -2322,9 +2322,26 @@ function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void
       month: MONTH_NAME[ui.month() - 1] ?? "",
     };
     if (entry) context.route = { code: entry.code, title: entry.title };
-    const evidence: AiEvidence[] = entry
-      ? [{ type: "catalogo", ref: entry.code, label: entry.title }]
+
+    const selectedCode = entry?.code;
+    const candidates = ui.index.routes.length > 0
+      ? selectEvidenceEntries(ui.index, message, selectedCode, 3)
       : [];
+    const codes = candidates.map((e) => e.code);
+    status.textContent = codes.length > 0
+      ? `Rutas consideradas: ${codes.join(", ")} · Consultando…`
+      : "Consultando…";
+
+    let evidence: AiEvidence[] = [];
+    if (candidates.length > 0) {
+      try {
+        const details = await loadFacts(candidates.map((e) => ({ chapter: e.chapter, code: e.code })));
+        evidence = buildEvidence(details, message, selectedCode);
+      } catch {
+        // Sin facts no inventamos evidencia: el Worker responde sin fuentes.
+        evidence = [];
+      }
+    }
 
     try {
       const answer = await askRouteProposal({ message, context, evidence });

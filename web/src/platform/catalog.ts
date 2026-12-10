@@ -46,3 +46,13 @@ export async function loadFact(chapter: string, code: string): Promise<RouteDeta
   const list = await factsOf(chapter);
   return list.find((d) => d.code === code) ?? null;
 }
+
+export async function loadFacts(entries: { chapter: string; code: string }[]): Promise<RouteDetail[]> {
+  // factsOf cachea por capítulo: no repite fetch del mismo capítulo.
+  const out: RouteDetail[] = [];
+  for (const e of entries) {
+    const detail = await loadFact(e.chapter, e.code);
+    if (detail) out.push(detail);
+  }
+  return out;
+}
