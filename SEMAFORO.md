@@ -1,85 +1,52 @@
 ADELANTE
 
-TAREA ÚNICA: AI-FE.4 — Panel IA dentro de la app real.
+TAREA ÚNICA: AI-FE.5 — Smoke del panel IA y guardia de doble creación.
 
-Contexto: el Worker `hn-ai` está deployado (`/health` con `workersAi:true` y `nim:true`), el
-cliente puro `web/src/core/ai-client.ts` ya existe y la consola demo ya tiene modo real opt-in.
-Falta llevar la IA a la app: una pestaña “IA” en la hoja, consultar el Worker, mostrar la
-propuesta y crear una ruta propia **solo con confirmación explícita**. No se toca la consola
-demo ni el Worker.
+Contexto: AI-FE.4 ya está deployado (`ec28b74`), la pestaña “IA” existe y Pages quedó verde
+(`48558731062`). Falta que el smoke de browser real en CI abra esa pestaña y falle si el panel no
+monta. Además, “Crear ruta” debe deshabilitarse al primer clic para que un doble toque no cree
+dos rutas propias.
 
 Archivos permitidos:
-- `web/src/ui/app.ts`: pestaña `ia`, `renderIa`, ruteo en `renderSheet`, imports.
-- `web/src/ui/routes-own.ts`: `createOwnFromProposal` (usa `proposalToOwnRoute`).
-- `web/src/core/route-proposal.ts`: corregir el atributo `to` duplicado en `proposalToGpx`.
-- `web/src/core/route-proposal.test.ts`: test del GPX válido.
-- `web/src/ui/ia.structure.test.ts` (nuevo, si aporta): guardia de estructura.
-- `web/public/app.css`: estilos del panel IA.
+- `web/smoke.mjs`: abrir la pestaña IA y verificar el panel.
+- `web/src/ui/app.ts`: deshabilitar “Crear ruta” al primer clic.
+- `web/src/ui/ia.structure.test.ts`: guardia de la deshabilitación.
 - `SEMAFORO.md`: solo `Status:done` al final.
 - No tocar `web/public/proto/`, `worker/`, `docs/`, `AGENTS.md`, `queue/`, ni cambios ajenos
   (`.opencode/`, `BLOCKERS.md`, `sponsors/`).
 
-Bug obligatorio en `proposalToGpx`:
-- En el bloque de `departureWindow.to` se hace `windowAttrs.push(...)` dos veces. Dejar una sola
-  y agregar un test que verifique que `<hn:departureWindow ...>` tiene exactamente un `to="..."`
-  y que el GPX sigue haciendo round-trip con `parseProposalGpx`.
+Smoke (`web/smoke.mjs`):
+- Antes de `page.goto`, interceptar SOLO `https://hn-ai.cerca-shopping.workers.dev/health` con
+  `page.route(...)` y responder 200:
+  `{"ok":true,"service":"hn-ai","contract":1,"providers":{"workersAi":true,"nim":true}}`.
+  Esto evita depender de red/rate limit; el Worker real ya se verifica en `deploy-worker.yml`.
+- Después de confirmar que la app montó, hacer clic en el botón de pestaña con texto exacto `IA`.
+- Esperar `.hn-ia-input` con `state: "attached"` (la hoja puede seguir en `peek`; no hace falta
+  expandirla).
+- Verificar que `.hn-ia-intro` contiene “no la aplico sin tu confirmación”.
+- Esperar a que `.hn-ia-health` contenga “Workers AI sí” (la respuesta mockeada resuelve).
+- Si algo falla, agregarlo a `problems` con mensajes claros; el smoke debe seguir cerrando el
+  browser y fallando con `SMOKE FAIL`.
+- Mantener el screenshot `smoke.png` al final.
+- No hacer clic en “Consultar”: no se llama a `/v1/proposal` en CI.
 
 UI:
-- `type TabName` incluye `"ia"`.
-- En `renderSheet`, la pestaña `ia` se renderiza **antes** de los estados de catálogo
-  (`loading`/`failed`), porque la IA no depende del catálogo.
-- En `names` agregar `{ id: "ia", label: "IA" }` al final (después de Travesía).
-- `renderIa(ui, body, cleanup)`:
-  - Intro breve: “Pedí una travesía. Preparo una propuesta; no la aplico sin tu confirmación.”
-  - Estado de conexión: usa `aiHealth()` al montar; muestra “Workers AI sí/no · NIM sí/no” o
-    “Servidor IA sin respuesta”. Si `navigator.onLine === false`, muestra “Sin conexión”.
-  - Campo de texto (textarea o input) con placeholder de ejemplo y botón “Consultar”.
-  - Al consultar:
-    - No consultar si el texto está vacío o si ya hay una consulta en curso.
-    - Deshabilitar campo y botón; mostrar “Consultando…”.
-    - Construir `context` con posición actual (`{lat, lon}` o `null`), mes (`MONTH_NAME`) y ruta
-      seleccionada (`{code, title}` si existe).
-    - Construir `evidence`: si hay ruta del catálogo seleccionada, un único
-      `{type:"catalogo", ref: code, label: title}`; si no, `[]`.
-    - Llamar `askRouteProposal({message, context, evidence})`.
-    - En error, mostrar mensaje claro en español rioplatense según `AiError.code`; nunca romper
-      la app. `network`/`provider_unavailable`/`rate_limited`/`invalid_request`/`invalid_response`.
-    - Al salir de la pestaña, ignorar respuestas tardías (`cleanup` con flag `alive`).
-  - Resultado:
-    - Proveedor y modelo.
-    - Waypoints: nombre, rol, `lat, lon` con 4 decimales, obligatorio/opcional.
-    - Fuentes: `tipo · ref` o `tipo · label (ref)`.
-    - `explanation` y `warnings` si existen.
-    - Botón “Crear ruta” (primario): llama `createOwnFromProposal(ownCtx(ui), proposal)`, cambia
-      a la pestaña “Rutas” y deja abierta la ficha de la ruta nueva. Aclarar que la ruta original
-      no se modifica.
-    - Botón “Descargar GPX”: `proposalToGpx(proposal)` + `downloadText("propuesta-ia.gpx",
-      "application/gpx+xml", gpx)`.
-    - Botón “Descartar”: limpia el resultado.
-  - No persistir prompts, respuestas ni conversación. No `localStorage`.
+- En `iaResultCard`, el handler de “Crear ruta” debe poner `crear.disabled = true` antes de llamar
+  `createOwnFromProposal(...)`, para que un segundo clic no cree otra ruta.
+- No cambiar el resto del flujo.
 
-`createOwnFromProposal(ctx, proposal)` en `web/src/ui/routes-own.ts`:
-- Importa `proposalToOwnRoute` y `type RouteProposal`.
-- Crea con `newId()`, agrega a `ownRoutes`, guarda con `saveOwnRoute(ctx.store, r)` y llama
-  `openOwnEditor(ctx, r)`. Devuelve la ruta.
-
-Estilos:
-- Agregar en `web/public/app.css` clases acotadas `.hn-ia...` usando variables existentes
-  (`--hn-panel-2`, `--hn-line`, `--hn-muted`, `--hn-accent`, `--hn-error`). El textarea no debe
-  romper el ancho de la hoja. Los botones usan `hn-btn`/`hn-btn-primary`.
+Test de estructura:
+- En `web/src/ui/ia.structure.test.ts`, agregar una aserción de que el handler de “Crear ruta”
+  incluye `crear.disabled = true` antes de `createOwnFromProposal`.
 
 Tests/aceptación:
 - `cd web && npm test` verde.
 - `source scripts/env.sh && bash scripts/build-web.sh` OK.
-- `bash scripts/budget.sh` OK si aplica.
-- `npx tsc --noEmit -p web/tsconfig.json` si está disponible.
-- Test de estructura: existe la pestaña `ia`, `renderIa`, `createOwnFromProposal`, y `renderIa`
-  usa `askRouteProposal` sin `fetch(` directo.
-- No browser headless.
+- `bash scripts/budget.sh` OK.
+- `npx tsc --noEmit -p web/tsconfig.json` OK.
+- Commit `AI-FE.5: smoke del panel IA`, push a `origin/main`.
+- Verificar que el run de `Deploy to GitHub Pages` para el commit quede `completed success`;
+  el smoke tiene que pasar en CI.
 
-Commit: `AI-FE.4: panel IA en la app`.
-
-Al terminar: tests, build, commit, `git push origin main` y escribir `Status:done` como última
-línea de este archivo.
-
-Status:done
+Al terminar: tests, build, commit, push, verificar CI y escribir `Status:done` como última línea
+de este archivo.
