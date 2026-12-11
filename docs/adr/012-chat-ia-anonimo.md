@@ -47,8 +47,8 @@ id = "aa449d78a5084c838a8c38cb4b450c46"
 
 ## Consecuencias
 
-- **Positivas:** el hilo sobrevive a recargas y se puede continuar desde el mismo dispositivo; no
-  hay login; el borrado es explícito; el costo es un KV pequeño con TTL.
+- **Positivas:** el hilo sobrevive a recargas y cambios de pestaña; se puede continuar desde el
+  mismo dispositivo; no hay login; el borrado es explícito; el costo es un KV pequeño con TTL.
 - **Negativas:** el Worker deja de ser 100 % stateless (excepción acotada); hay datos de consulta
   anónimos por hasta 1 hora si la conversación se abandona; el historial no se comparte entre
   dispositivos.

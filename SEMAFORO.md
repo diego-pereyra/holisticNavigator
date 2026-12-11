@@ -73,6 +73,9 @@ UI (`app.ts`, `app.css`):
 - Al abrir IA: obtener/crear `deviceId` y `conversationId` en `ui.store` con
   `crypto.randomUUID()`; cargar el hilo online y renderizarlo. Si no hay red, mostrar el formulario
   y avisar que el historial no está disponible.
+- Cambiar de pestaña y volver a IA **no** pierde la conversación: se recarga del hilo online (o de
+  una copia en memoria de la sesión si la red falla). Solo “Aplicar ruta” o “Borrar historial”
+  terminan la conversación.
 - Hilo visible: `.hn-ia-chat`, `.hn-ia-msg`, `.hn-ia-msg-user`, `.hn-ia-msg-assistant`; el último
   turno del asistente muestra la tarjeta de propuesta actual (reutilizar `iaResultCard`). Las
   propuestas viejas no ofrecen “Aplicar”.
@@ -85,8 +88,8 @@ UI (`app.ts`, `app.css`):
   (`followOwn`/equivalente), borrar el hilo online, borrar `hn.aiConversation`, generar una
   conversación nueva, cambiar a la vista de la ruta activa. El hilo no se borra en cada vuelta:
   solo al aplicar o con “Borrar historial”.
-- Botón “Borrar historial”: `deleteChatHistory`, limpiar el hilo y crear conversación nueva; no
-  toca la ruta activa ni la posición.
+- Botón “Borrar historial” visible cuando hay turnos: `deleteChatHistory`, limpiar el hilo y
+  crear conversación nueva; no toca la ruta activa ni la posición. Es el único borrado manual.
 - Mantener “Descargar GPX” con la propuesta hidratada. Si `hydrateProposal` devuelve `null`, no
   mostrar “Aplicar ruta” ni GPX.
 - No romper el flujo actual de evidencia, hidratación, avisos ni `loadLandmask` una sola vez.
