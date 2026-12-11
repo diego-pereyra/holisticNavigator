@@ -12,6 +12,8 @@ export const KEYS = {
   nhc: "hn.nhc",
   settings: "hn.settings",
   myRoutes: "hn.myRoutes",
+  aiDevice: "hn.aiDevice",
+  aiConversation: "hn.aiConversation",
 } as const;
 
 export interface KeyValueStore {

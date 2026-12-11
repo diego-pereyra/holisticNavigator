@@ -2,6 +2,14 @@
 // (Workers AI primario, NVIDIA NIM secundario), valida la salida con el mismo
 // contrato RouteProposal v1 del front y devuelve la propuesta. Sin estado.
 import type { RouteProposal } from "../../web/src/core/route-proposal.ts";
+import {
+  appendChatTurn,
+  chatPromptContext,
+  latestProposal,
+  normalizeChatState,
+  type ChatState,
+  type ChatTurn,
+} from "../../web/src/core/ai-chat.ts";
 import { buildMessages, type ModelMessage } from "./prompt.ts";
 import { parseModelProposal } from "./parse.ts";
 import type { Env, Evidence, EvidenceType, ProposalInput } from "./env.d.ts";
@@ -14,6 +22,9 @@ const MAX_LABEL_CHARS = 200;
 const MAX_EXCERPT_CHARS = 4000;
 const WORKERS_AI_TIMEOUT_MS = 20_000;
 const NIM_TIMEOUT_MS = 25_000;
+const CHAT_TTL_SECONDS = 3600;
+const CHAT_ID_RE = /^[A-Za-z0-9_-]{8,128}$/;
+const CHAT_UNAVAILABLE = "historial no disponible";
 
 const EVIDENCE_TYPES: readonly EvidenceType[] = [
   "libro",
@@ -104,6 +115,42 @@ export function validateInput(raw: unknown): ValidationResult {
   if (context !== undefined) value.context = context;
   if (evidence.length > 0) value.evidence = evidence;
   return { ok: true, value };
+}
+
+export interface ChatInput {
+  deviceId: string;
+  conversationId: string;
+  message: string;
+  context?: Record<string, unknown>;
+  evidence?: Evidence[];
+}
+
+export type ChatValidationResult =
+  | { ok: true; value: ChatInput }
+  | { ok: false; error: string };
+
+function validChatId(value: unknown): value is string {
+  return typeof value === "string" && CHAT_ID_RE.test(value);
+}
+
+export function validateChatInput(raw: unknown): ChatValidationResult {
+  if (!isRecord(raw)) return { ok: false, error: "el cuerpo debe ser un objeto JSON" };
+  if (!validChatId(raw.deviceId)) {
+    return { ok: false, error: "deviceId inválido (8–128 caracteres [A-Za-z0-9_-])" };
+  }
+  if (!validChatId(raw.conversationId)) {
+    return { ok: false, error: "conversationId inválido (8–128 caracteres [A-Za-z0-9_-])" };
+  }
+  const base = validateInput(raw);
+  if (!base.ok) return base;
+  return {
+    ok: true,
+    value: {
+      deviceId: raw.deviceId,
+      conversationId: raw.conversationId,
+      ...base.value,
+    },
+  };
 }
 
 class TimeoutError extends Error {
@@ -328,11 +375,55 @@ function jsonError(status: number, code: string, message: string, headers: Heade
   return jsonResponse({ error: code, message }, status, headers);
 }
 
-async function hashIp(ip: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip));
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return [...new Uint8Array(digest)]
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("");
+}
+
+type JsonBodyResult = { ok: true; value: unknown } | { ok: false; response: Response };
+
+async function readJsonBody(request: Request, headers: Headers): Promise<JsonBodyResult> {
+  const declaredLength = request.headers.get("content-length");
+  if (declaredLength !== null && Number(declaredLength) > MAX_BODY_BYTES) {
+    return {
+      ok: false,
+      response: jsonError(413, "payload_too_large", "La consulta es demasiado grande.", headers),
+    };
+  }
+
+  let buffer: ArrayBuffer;
+  try {
+    buffer = await request.arrayBuffer();
+  } catch {
+    return {
+      ok: false,
+      response: jsonError(400, "invalid_request", "No se pudo leer la consulta.", headers),
+    };
+  }
+
+  if (buffer.byteLength > MAX_BODY_BYTES) {
+    return {
+      ok: false,
+      response: jsonError(413, "payload_too_large", "La consulta es demasiado grande.", headers),
+    };
+  }
+  if (buffer.byteLength === 0) {
+    return {
+      ok: false,
+      response: jsonError(400, "invalid_request", "La consulta está vacía.", headers),
+    };
+  }
+
+  try {
+    return { ok: true, value: JSON.parse(new TextDecoder().decode(buffer)) };
+  } catch {
+    return {
+      ok: false,
+      response: jsonError(400, "invalid_request", "El cuerpo no es JSON válido.", headers),
+    };
+  }
 }
 
 async function withinRateLimit(
@@ -350,7 +441,7 @@ async function withinRateLimit(
   if (ip === null || ip.trim() === "") return true;
 
   try {
-    const key = await hashIp(ip);
+    const key = await sha256Hex(ip);
     const result = await limiter.limit({ key });
     return result.success !== false;
   } catch {
@@ -365,33 +456,10 @@ async function handleProposal(
   deps: ProviderDeps,
   headers: Headers,
 ): Promise<Response> {
-  const declaredLength = request.headers.get("content-length");
-  if (declaredLength !== null && Number(declaredLength) > MAX_BODY_BYTES) {
-    return jsonError(413, "payload_too_large", "La consulta es demasiado grande.", headers);
-  }
+  const body = await readJsonBody(request, headers);
+  if (!body.ok) return body.response;
 
-  let buffer: ArrayBuffer;
-  try {
-    buffer = await request.arrayBuffer();
-  } catch {
-    return jsonError(400, "invalid_request", "No se pudo leer la consulta.", headers);
-  }
-
-  if (buffer.byteLength > MAX_BODY_BYTES) {
-    return jsonError(413, "payload_too_large", "La consulta es demasiado grande.", headers);
-  }
-  if (buffer.byteLength === 0) {
-    return jsonError(400, "invalid_request", "La consulta está vacía.", headers);
-  }
-
-  let raw: unknown;
-  try {
-    raw = JSON.parse(new TextDecoder().decode(buffer));
-  } catch {
-    return jsonError(400, "invalid_request", "El cuerpo no es JSON válido.", headers);
-  }
-
-  const validation = validateInput(raw);
+  const validation = validateInput(body.value);
   if (!validation.ok) {
     return jsonError(400, "invalid_request", validation.error, headers);
   }
@@ -437,6 +505,214 @@ async function handleProposal(
   );
 }
 
+async function chatKey(deviceId: string, conversationId: string): Promise<string> {
+  return `chat:${await sha256Hex(deviceId)}:${conversationId}`;
+}
+
+async function readChatState(
+  env: Env,
+  key: string,
+  warnings: string[],
+): Promise<ChatState | null> {
+  const kv = env.AI_CHAT;
+  if (kv === undefined) return null;
+  try {
+    const raw = await kv.get(key);
+    if (raw === null) return null;
+    try {
+      return normalizeChatState(JSON.parse(raw));
+    } catch {
+      return null;
+    }
+  } catch {
+    warnings.push(CHAT_UNAVAILABLE);
+    return null;
+  }
+}
+
+async function writeChatState(
+  env: Env,
+  key: string,
+  state: ChatState,
+  warnings: string[],
+): Promise<boolean> {
+  const kv = env.AI_CHAT;
+  if (kv === undefined) return false;
+  try {
+    await kv.put(key, JSON.stringify(state), { expirationTtl: CHAT_TTL_SECONDS });
+    return true;
+  } catch {
+    warnings.push(CHAT_UNAVAILABLE);
+    return false;
+  }
+}
+
+async function handleChat(
+  request: Request,
+  env: Env,
+  deps: ProviderDeps,
+  headers: Headers,
+): Promise<Response> {
+  const body = await readJsonBody(request, headers);
+  if (!body.ok) return body.response;
+
+  const validation = validateChatInput(body.value);
+  if (!validation.ok) {
+    return jsonError(400, "invalid_request", validation.error, headers);
+  }
+  const input = validation.value;
+
+  const warnings: string[] = [];
+  if (env.AI_CHAT === undefined) warnings.push(CHAT_UNAVAILABLE);
+
+  const allowed = await withinRateLimit(request, env, warnings);
+  if (!allowed) {
+    return jsonError(
+      429,
+      "rate_limited",
+      "Hiciste muchas consultas seguidas; esperá un momento y volvé a intentar.",
+      headers,
+    );
+  }
+
+  const key = await chatKey(input.deviceId, input.conversationId);
+  const stored = await readChatState(env, key, warnings);
+  const history = stored?.messages ?? [];
+  const isNewConversation = history.length === 0;
+
+  // La ruta activa se acepta solo al empezar el hilo; después manda el snapshot.
+  const requestedActive =
+    isNewConversation && isRecord(input.context?.activeRoute)
+      ? input.context.activeRoute
+      : undefined;
+  const activeRoute = requestedActive ?? stored?.activeRoute;
+
+  const chatState: ChatState = {
+    messages: history,
+    updatedAt: stored?.updatedAt ?? Date.now(),
+  };
+  if (activeRoute !== undefined) chatState.activeRoute = activeRoute;
+
+  const modelContext: Record<string, unknown> = { ...(input.context ?? {}) };
+  delete modelContext.activeRoute;
+  modelContext.chat = chatPromptContext(chatState);
+
+  const generated = await generate(
+    {
+      message: input.message,
+      context: modelContext,
+      evidence: input.evidence ?? [],
+    },
+    env,
+    deps,
+  );
+  if (!generated.ok) {
+    if (generated.timedOut) {
+      return jsonError(
+        504,
+        "timeout",
+        "El servicio de IA tardó demasiado. Probá de nuevo en un momento.",
+        headers,
+      );
+    }
+    return jsonError(
+      502,
+      "provider_unavailable",
+      "El servicio de IA no está disponible en este momento.",
+      headers,
+    );
+  }
+
+  const now = Date.now();
+  const userTurn: ChatTurn = { role: "user", text: input.message, at: now };
+  const assistantTurn: ChatTurn = {
+    role: "assistant",
+    text: generated.proposal.explanation ?? "",
+    at: now + 1,
+    proposal: generated.proposal,
+  };
+  const nextMessages = appendChatTurn(appendChatTurn(history, userTurn), assistantTurn);
+  const nextState: ChatState = { messages: nextMessages, updatedAt: now };
+  if (activeRoute !== undefined) nextState.activeRoute = activeRoute;
+
+  const persisted = await writeChatState(env, key, nextState, warnings);
+
+  return jsonResponse(
+    {
+      proposal: generated.proposal,
+      provider: generated.provider,
+      model: generated.model,
+      warnings: [...warnings, ...generated.warnings],
+      messages: persisted ? nextMessages : [userTurn, assistantTurn],
+      activeRoute: activeRoute ?? null,
+    },
+    200,
+    headers,
+  );
+}
+
+async function handleChatRead(env: Env, url: URL, headers: Headers): Promise<Response> {
+  const deviceId = url.searchParams.get("deviceId");
+  const conversationId = url.searchParams.get("conversationId");
+  if (!validChatId(deviceId) || !validChatId(conversationId)) {
+    return jsonError(
+      400,
+      "invalid_request",
+      "deviceId y conversationId son obligatorios (8–128 caracteres [A-Za-z0-9_-]).",
+      headers,
+    );
+  }
+
+  const warnings: string[] = [];
+  const key = await chatKey(deviceId, conversationId);
+  const state = await readChatState(env, key, warnings);
+  const messages = state?.messages ?? [];
+
+  return jsonResponse(
+    {
+      messages,
+      proposal: latestProposal(messages),
+      activeRoute: state?.activeRoute ?? null,
+    },
+    200,
+    headers,
+  );
+}
+
+async function handleChatDelete(
+  request: Request,
+  env: Env,
+  headers: Headers,
+): Promise<Response> {
+  const body = await readJsonBody(request, headers);
+  if (!body.ok) return body.response;
+  if (!isRecord(body.value)) {
+    return jsonError(400, "invalid_request", "el cuerpo debe ser un objeto JSON", headers);
+  }
+  const deviceId = body.value.deviceId;
+  const conversationId = body.value.conversationId;
+  if (!validChatId(deviceId) || !validChatId(conversationId)) {
+    return jsonError(
+      400,
+      "invalid_request",
+      "deviceId y conversationId son obligatorios (8–128 caracteres [A-Za-z0-9_-]).",
+      headers,
+    );
+  }
+
+  const kv = env.AI_CHAT;
+  if (kv !== undefined) {
+    try {
+      const key = await chatKey(deviceId, conversationId);
+      await kv.delete(key);
+    } catch {
+      // Sin historial disponible: el borrado igual responde 204.
+    }
+  }
+
+  return new Response(null, { status: 204, headers });
+}
+
 export async function handleRequest(
   request: Request,
   env: Env,
@@ -451,7 +727,7 @@ export async function handleRequest(
   }
 
   if (request.method === "OPTIONS") {
-    headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    headers.set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
     headers.set("Access-Control-Allow-Headers", "Content-Type");
     headers.set("Access-Control-Max-Age", "86400");
     return new Response(null, { status: 204, headers });
@@ -479,6 +755,12 @@ export async function handleRequest(
 
   if (request.method === "POST" && url.pathname === "/v1/proposal") {
     return handleProposal(request, env, deps, headers);
+  }
+
+  if (url.pathname === "/v1/chat") {
+    if (request.method === "POST") return handleChat(request, env, deps, headers);
+    if (request.method === "GET") return handleChatRead(env, url, headers);
+    if (request.method === "DELETE") return handleChatDelete(request, env, headers);
   }
 
   return jsonError(404, "not_found", "Recurso no encontrado.", headers);

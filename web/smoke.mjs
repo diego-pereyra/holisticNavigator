@@ -20,6 +20,15 @@ await page.route("https://hn-ai.cerca-shopping.workers.dev/health", (route) =>
   }),
 );
 
+await page.route(/\/v1\/chat(\?.*)?$/, (route) => {
+  if (route.request().method() !== "GET") return route.continue();
+  return route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ messages: [], proposal: null, activeRoute: null }),
+  });
+});
+
 await page.goto(url, { waitUntil: "load" });
 const ok = await page.waitForSelector("#hn-loading.done", { timeout: 15_000, state: "attached" }).then(() => true, () => false);
 if (!ok) problems.push("la pantalla de carga sigue visible a los 15 s: " + (await page.textContent("#hn-loading").catch(() => "")));

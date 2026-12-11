@@ -4,6 +4,8 @@
 // persiste nada y nunca recibe ni expone la clave del proveedor.
 import { parseRouteProposal } from "./route-proposal.ts";
 import type { RouteProposal } from "./route-proposal.ts";
+import { normalizeChatHistory } from "./ai-chat.ts";
+import type { ChatTurn } from "./ai-chat.ts";
 
 export const AI_ENDPOINT = "https://hn-ai.cerca-shopping.workers.dev";
 export const AI_CONTRACT_VERSION = 1;
@@ -36,6 +38,28 @@ export interface AiAnswer {
   provider: AiProvider;
   model: string;
   warnings: string[];
+}
+
+export type AiChatMessage = ChatTurn;
+
+export interface AiChatInput {
+  deviceId: string;
+  conversationId: string;
+  message: string;
+  context?: Record<string, unknown>;
+  evidence?: AiEvidence[];
+  activeRoute?: Record<string, unknown>;
+}
+
+export interface AiChatAnswer extends AiAnswer {
+  messages: AiChatMessage[];
+  activeRoute: Record<string, unknown> | null;
+}
+
+export interface AiChatHistory {
+  messages: AiChatMessage[];
+  proposal: RouteProposal | null;
+  activeRoute: Record<string, unknown> | null;
 }
 
 export type AiErrorCode =
@@ -79,6 +103,56 @@ function resolveOptions(options?: AiClientOptions): ResolvedOptions {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  options: ResolvedOptions,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs);
+  try {
+    try {
+      return await options.fetchImpl(url, { ...init, signal: controller.signal });
+    } catch {
+      if (controller.signal.aborted) {
+        throw new AiError("network", TIMEOUT_MESSAGE);
+      }
+      throw new AiError("network", NETWORK_MESSAGE);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function readJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch {
+    throw new AiError("invalid_response", INVALID_RESPONSE);
+  }
+}
+
+function parseHistory(value: unknown): AiChatHistory {
+  if (!isRecord(value)) throw new AiError("invalid_response", INVALID_RESPONSE);
+  if (!Array.isArray(value.messages)) throw new AiError("invalid_response", INVALID_RESPONSE);
+  const messages = normalizeChatHistory(value.messages);
+
+  let proposal: RouteProposal | null = null;
+  if (value.proposal !== undefined && value.proposal !== null) {
+    const parsed = parseRouteProposal(value.proposal);
+    if (!parsed.ok) throw new AiError("invalid_response", INVALID_RESPONSE);
+    proposal = parsed.proposal;
+  }
+
+  let activeRoute: Record<string, unknown> | null = null;
+  if (value.activeRoute !== undefined && value.activeRoute !== null) {
+    if (!isRecord(value.activeRoute)) throw new AiError("invalid_response", INVALID_RESPONSE);
+    activeRoute = value.activeRoute;
+  }
+
+  return { messages, proposal, activeRoute };
 }
 
 function httpError(status: number): AiError {
@@ -164,6 +238,106 @@ export async function askRouteProposal(
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function askRouteChat(
+  input: AiChatInput,
+  options?: AiClientOptions,
+): Promise<AiChatAnswer> {
+  const resolved = resolveOptions(options);
+  const body: Record<string, unknown> = {
+    deviceId: input.deviceId,
+    conversationId: input.conversationId,
+    message: input.message,
+    context: input.context ?? {},
+    evidence: input.evidence ?? [],
+  };
+  if (input.activeRoute !== undefined) body.activeRoute = input.activeRoute;
+
+  const response = await fetchWithTimeout(
+    `${resolved.endpoint}/v1/chat`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+    resolved,
+  );
+
+  if (!response.ok) throw httpError(response.status);
+
+  const data = await readJson(response);
+  if (!isRecord(data)) throw new AiError("invalid_response", INVALID_RESPONSE);
+
+  const parsed = parseRouteProposal(data.proposal);
+  if (!parsed.ok) throw new AiError("invalid_response", INVALID_RESPONSE);
+
+  const provider = data.provider;
+  if (provider !== "workers-ai" && provider !== "nim") {
+    throw new AiError("invalid_response", INVALID_RESPONSE);
+  }
+  if (typeof data.model !== "string") throw new AiError("invalid_response", INVALID_RESPONSE);
+  if (
+    !Array.isArray(data.warnings) ||
+    !data.warnings.every((warning) => typeof warning === "string")
+  ) {
+    throw new AiError("invalid_response", INVALID_RESPONSE);
+  }
+  if (!Array.isArray(data.messages)) throw new AiError("invalid_response", INVALID_RESPONSE);
+
+  let activeRoute: Record<string, unknown> | null = null;
+  if (data.activeRoute !== undefined && data.activeRoute !== null) {
+    if (!isRecord(data.activeRoute)) throw new AiError("invalid_response", INVALID_RESPONSE);
+    activeRoute = data.activeRoute;
+  }
+
+  return {
+    proposal: parsed.proposal,
+    provider,
+    model: data.model,
+    warnings: data.warnings as string[],
+    messages: normalizeChatHistory(data.messages),
+    activeRoute,
+  };
+}
+
+export async function loadChatHistory(
+  deviceId: string,
+  conversationId: string,
+  options?: AiClientOptions,
+): Promise<AiChatHistory> {
+  const resolved = resolveOptions(options);
+  const params = new URLSearchParams({ deviceId, conversationId });
+  const response = await fetchWithTimeout(
+    `${resolved.endpoint}/v1/chat?${params.toString()}`,
+    { method: "GET" },
+    resolved,
+  );
+
+  if (response.status === 404) return { messages: [], proposal: null, activeRoute: null };
+  if (!response.ok) throw httpError(response.status);
+
+  return parseHistory(await readJson(response));
+}
+
+export async function deleteChatHistory(
+  deviceId: string,
+  conversationId: string,
+  options?: AiClientOptions,
+): Promise<void> {
+  const resolved = resolveOptions(options);
+  const response = await fetchWithTimeout(
+    `${resolved.endpoint}/v1/chat`,
+    {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ deviceId, conversationId }),
+    },
+    resolved,
+  );
+
+  if (response.status === 404 || response.status === 204) return;
+  if (!response.ok) throw httpError(response.status);
 }
 
 export async function aiHealth(

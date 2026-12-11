@@ -5,7 +5,10 @@ import {
   AI_ENDPOINT,
   AiError,
   aiHealth,
+  askRouteChat,
   askRouteProposal,
+  deleteChatHistory,
+  loadChatHistory,
   type AiClientOptions,
   type AiErrorCode,
 } from "./ai-client.ts";
@@ -210,4 +213,113 @@ test("aiHealth cae a ok:false sin lanzar", async () => {
     ok: false,
     providers: { workersAi: false, nim: false },
   });
+});
+
+test("askRouteChat envía POST con el hilo y devuelve turnos y ruta activa", async () => {
+  let capturedUrl = "";
+  let capturedInit: RequestInit | undefined;
+  const fetchImpl = fakeFetch(async (url, init) => {
+    capturedUrl = url;
+    capturedInit = init;
+    return jsonResponse({
+      ...sampleAnswer(),
+      messages: [
+        { role: "user", text: "hola", at: 1 },
+        { role: "assistant", text: "listo", at: 2, proposal: sampleProposal() },
+      ],
+      activeRoute: { code: "AN12" },
+    });
+  });
+
+  const answer = await askRouteChat(
+    {
+      deviceId: "device-12345678",
+      conversationId: "conversation-12345678",
+      message: "hola",
+      context: { month: "marzo" },
+      evidence: [],
+      activeRoute: { code: "AN12" },
+    },
+    { fetchImpl },
+  );
+
+  assert.equal(capturedUrl, `${AI_ENDPOINT}/v1/chat`);
+  assert.equal(capturedInit?.method, "POST");
+  const body = JSON.parse(String(capturedInit?.body)) as Record<string, unknown>;
+  assert.equal(body.deviceId, "device-12345678");
+  assert.equal(body.conversationId, "conversation-12345678");
+  assert.equal(body.message, "hola");
+  assert.deepEqual(body.context, { month: "marzo" });
+  assert.deepEqual(body.activeRoute, { code: "AN12" });
+  assert.equal(answer.messages.length, 2);
+  assert.deepEqual(answer.activeRoute, { code: "AN12" });
+  assert.deepEqual(answer.proposal, sampleProposal());
+});
+
+test("askRouteChat rechaza respuestas sin una propuesta válida", async () => {
+  const invalid = fakeFetch(async () =>
+    jsonResponse({ ...sampleAnswer(), proposal: { version: 99 }, messages: [] }),
+  );
+  await assert.rejects(
+    askRouteChat(
+      { deviceId: "device-12345678", conversationId: "conversation-12345678", message: "hola" },
+      { fetchImpl: invalid },
+    ),
+    isAiError("invalid_response"),
+  );
+});
+
+test("loadChatHistory pide GET con deviceId y conversationId", async () => {
+  let capturedUrl = "";
+  let capturedInit: RequestInit | undefined;
+  const fetchImpl = fakeFetch(async (url, init) => {
+    capturedUrl = url;
+    capturedInit = init;
+    return jsonResponse({
+      messages: [{ role: "user", text: "hola", at: 1 }],
+      proposal: sampleProposal(),
+      activeRoute: { code: "AN12" },
+    });
+  });
+
+  const history = await loadChatHistory("device-12345678", "conversation-12345678", { fetchImpl });
+
+  assert.equal(capturedInit?.method, "GET");
+  const parsed = new URL(capturedUrl);
+  assert.equal(parsed.pathname, "/v1/chat");
+  assert.equal(parsed.searchParams.get("deviceId"), "device-12345678");
+  assert.equal(parsed.searchParams.get("conversationId"), "conversation-12345678");
+  assert.equal(history.messages.length, 1);
+  assert.deepEqual(history.proposal, sampleProposal());
+  assert.deepEqual(history.activeRoute, { code: "AN12" });
+});
+
+test("loadChatHistory trata 404 como hilo vacío", async () => {
+  const fetchImpl = fakeFetch(async () => jsonResponse({ error: "no existe" }, 404));
+  assert.deepEqual(await loadChatHistory("device-12345678", "conversation-12345678", { fetchImpl }), {
+    messages: [],
+    proposal: null,
+    activeRoute: null,
+  });
+});
+
+test("deleteChatHistory manda DELETE y acepta 204 o 404", async () => {
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
+  const ok = fakeFetch(async (url, init) => {
+    calls.push({ url, init });
+    return new Response(null, { status: 204 });
+  });
+  await deleteChatHistory("device-12345678", "conversation-12345678", { fetchImpl: ok });
+  assert.equal(calls[0]?.init?.method, "DELETE");
+  const body = JSON.parse(String(calls[0]?.init?.body)) as Record<string, unknown>;
+  assert.deepEqual(body, { deviceId: "device-12345678", conversationId: "conversation-12345678" });
+
+  const missing = fakeFetch(async () => jsonResponse({ error: "no existe" }, 404));
+  await deleteChatHistory("device-12345678", "conversation-12345678", { fetchImpl: missing });
+
+  const failing = fakeFetch(async () => jsonResponse({ error: "boom" }, 500));
+  await assert.rejects(
+    deleteChatHistory("device-12345678", "conversation-12345678", { fetchImpl: failing }),
+    isAiError("provider_unavailable"),
+  );
 });

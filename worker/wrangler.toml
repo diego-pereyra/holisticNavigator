@@ -11,6 +11,10 @@ name = "AI_RATE_LIMITER"
 namespace_id = "1001"
 simple = { limit = 10, period = 60 }
 
+[[kv_namespaces]]
+binding = "AI_CHAT"
+id = "aa449d78a5084c838a8c38cb4b450c46"
+
 [observability]
 enabled = true
 

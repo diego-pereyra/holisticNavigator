@@ -3,7 +3,18 @@ import assert from "node:assert/strict";
 
 import { handleRequest, extractWorkersAiText } from "../src/index.ts";
 import type { Env } from "../src/env.d.ts";
-import { baseEnv, proposalRequest, validProposal, validProposalJson } from "./helpers.ts";
+import {
+  CHAT_CONVERSATION,
+  CHAT_DEVICE,
+  baseEnv,
+  chatDeleteRequest,
+  chatGetRequest,
+  chatRequest,
+  memoryKv,
+  proposalRequest,
+  validProposal,
+  validProposalJson,
+} from "./helpers.ts";
 
 const ALLOWED_ORIGIN = "http://localhost:8087";
 
@@ -241,4 +252,167 @@ test("health con NIM configurado no expone la clave", async () => {
   const response = await handleRequest(new Request("https://hn-ai.example/health"), envConNim());
   const texto = await response.text();
   assert.ok(!texto.includes("clave-de-prueba"));
+});
+
+test("POST /v1/chat guarda el hilo con TTL de 1 hora y GET lo devuelve", async () => {
+  const kv = memoryKv();
+  const env = baseEnv({ AI_CHAT: kv });
+  const response = await handleRequest(
+    chatRequest({ deviceId: CHAT_DEVICE, conversationId: CHAT_CONVERSATION, message: "ir a la costa" }),
+    env,
+    { workersAi: async () => validProposalJson() },
+  );
+  assert.equal(response.status, 200);
+  const body = (await response.json()) as Record<string, unknown>;
+  assert.equal(body.provider, "workers-ai");
+  assert.ok(body.proposal);
+  const messages = body.messages as Array<Record<string, unknown>>;
+  assert.equal(messages.length, 2);
+  assert.equal(messages[0]?.role, "user");
+  assert.equal(messages[1]?.role, "assistant");
+  assert.ok(messages[1]?.proposal);
+
+  assert.equal(kv.lastPutOptions?.expirationTtl, 3600);
+  const keys = [...kv.map.keys()];
+  assert.equal(keys.length, 1);
+  assert.match(keys[0] ?? "", /^chat:[a-f0-9]{64}:conversation-12345678$/);
+  assert.ok(!(keys[0] ?? "").includes(CHAT_DEVICE), "no guarda el deviceId en claro");
+
+  const read = await handleRequest(chatGetRequest(), env);
+  assert.equal(read.status, 200);
+  const readBody = (await read.json()) as Record<string, unknown>;
+  assert.equal((readBody.messages as unknown[]).length, 2);
+  assert.ok(readBody.proposal);
+});
+
+test("GET /v1/chat sin hilo devuelve vacío", async () => {
+  const response = await handleRequest(chatGetRequest(), baseEnv({ AI_CHAT: memoryKv() }));
+  assert.equal(response.status, 200);
+  const body = (await response.json()) as Record<string, unknown>;
+  assert.deepEqual(body.messages, []);
+  assert.equal(body.proposal, null);
+});
+
+test("DELETE /v1/chat borra la clave y responde 204", async () => {
+  const kv = memoryKv();
+  const env = baseEnv({ AI_CHAT: kv });
+  await handleRequest(
+    chatRequest({ deviceId: CHAT_DEVICE, conversationId: CHAT_CONVERSATION, message: "hola" }),
+    env,
+    { workersAi: async () => validProposalJson() },
+  );
+  assert.equal(kv.map.size, 1);
+
+  const response = await handleRequest(
+    chatDeleteRequest({ deviceId: CHAT_DEVICE, conversationId: CHAT_CONVERSATION }),
+    env,
+  );
+  assert.equal(response.status, 204);
+  assert.equal(kv.map.size, 0);
+});
+
+test("la segunda consulta ve la propuesta anterior y conserva el snapshot de ruta activa", async () => {
+  const kv = memoryKv();
+  const env = baseEnv({ AI_CHAT: kv });
+  let captured: Array<{ role: string; content: string }> = [];
+  let calls = 0;
+
+  await handleRequest(
+    chatRequest({
+      deviceId: CHAT_DEVICE,
+      conversationId: CHAT_CONVERSATION,
+      message: "primera",
+      context: { activeRoute: { code: "AN12", variant: "AN12A" } },
+    }),
+    env,
+    {
+      workersAi: async (messages) => {
+        calls += 1;
+        captured = messages;
+        return validProposalJson({ explanation: "primera propuesta" });
+      },
+    },
+  );
+  assert.equal(calls, 1);
+  const firstContext = captured[1]?.content ?? "";
+  assert.ok(firstContext.includes('"previousProposal":null'));
+  assert.ok(firstContext.includes('"code":"AN12"'));
+
+  await handleRequest(
+    chatRequest({
+      deviceId: CHAT_DEVICE,
+      conversationId: CHAT_CONVERSATION,
+      message: "segunda",
+      context: { activeRoute: { code: "OTRA" } },
+    }),
+    env,
+    {
+      workersAi: async (messages) => {
+        calls += 1;
+        captured = messages;
+        return validProposalJson({ explanation: "segunda propuesta" });
+      },
+    },
+  );
+  assert.equal(calls, 2);
+  const secondContext = captured[1]?.content ?? "";
+  assert.ok(secondContext.includes('"previousProposal":{"version":1'));
+  assert.ok(secondContext.includes('"code":"AN12"'), "conserva el snapshot original");
+  assert.ok(!secondContext.includes('"code":"OTRA"'), "no acepta una ruta activa nueva");
+  assert.ok(secondContext.includes('"recent"'));
+  assert.ok(secondContext.includes('"role":"user"'));
+});
+
+test("sin AI_CHAT el chat funciona y avisa historial no disponible", async () => {
+  const response = await handleRequest(
+    chatRequest({ deviceId: CHAT_DEVICE, conversationId: CHAT_CONVERSATION, message: "hola" }),
+    baseEnv(),
+    { workersAi: async () => validProposalJson() },
+  );
+  assert.equal(response.status, 200);
+  const body = (await response.json()) as Record<string, unknown>;
+  assert.ok((body.warnings as string[]).includes("historial no disponible"));
+  assert.equal((body.messages as unknown[]).length, 2);
+});
+
+test("el hilo se recorta a 20 turnos", async () => {
+  const kv = memoryKv();
+  const env = baseEnv({ AI_CHAT: kv });
+  let body: Record<string, unknown> = {};
+  for (let i = 0; i < 11; i++) {
+    const response = await handleRequest(
+      chatRequest({
+        deviceId: CHAT_DEVICE,
+        conversationId: CHAT_CONVERSATION,
+        message: `vuelta ${i + 1}`,
+      }),
+      env,
+      { workersAi: async () => validProposalJson() },
+    );
+    body = (await response.json()) as Record<string, unknown>;
+  }
+  assert.equal((body.messages as unknown[]).length, 20);
+});
+
+test("POST /v1/chat valida deviceId y conversationId", async () => {
+  const response = await handleRequest(
+    chatRequest({ deviceId: "corto", conversationId: CHAT_CONVERSATION, message: "hola" }),
+    baseEnv(),
+    { workersAi: async () => validProposalJson() },
+  );
+  assert.equal(response.status, 400);
+  const body = (await response.json()) as Record<string, unknown>;
+  assert.equal(body.error, "invalid_request");
+});
+
+test("CORS: el preflight permite DELETE", async () => {
+  const response = await handleRequest(
+    new Request("https://hn-ai.example/v1/chat", {
+      method: "OPTIONS",
+      headers: { Origin: ALLOWED_ORIGIN },
+    }),
+    baseEnv(),
+  );
+  assert.equal(response.status, 204);
+  assert.match(response.headers.get("access-control-allow-methods") ?? "", /DELETE/);
 });

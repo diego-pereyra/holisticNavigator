@@ -114,7 +114,18 @@ import {
   replaceOwnRoute,
   type OwnCtx,
 } from "./routes-own.ts";
-import { AiError, aiHealth, askRouteProposal, type AiAnswer, type AiEvidence } from "../core/ai-client.ts";
+import {
+  AiError,
+  aiHealth,
+  askRouteChat,
+  askRouteProposal,
+  deleteChatHistory,
+  loadChatHistory,
+  type AiAnswer,
+  type AiChatAnswer,
+  type AiChatMessage,
+  type AiEvidence,
+} from "../core/ai-client.ts";
 import { proposalToGpx, type ProposalSource, type RouteProposal } from "../core/route-proposal.ts";
 import { hydrateProposal } from "../core/ai-route.ts";
 import { loadLandmask, type Landmask } from "../core/routing/landmask.ts";
@@ -2261,6 +2272,79 @@ function renderCatalogFailed(body: HTMLElement): void {
 
 // -------------------------------------------------------------- pestaña IA
 
+interface IaSession {
+  conversationId: string;
+  messages: AiChatMessage[];
+  activeRoute: Record<string, unknown> | null;
+}
+
+let iaSession: IaSession | null = null;
+
+function iaNewId(): string {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
+
+async function ensureChatIds(ui: UiState): Promise<{ deviceId: string; conversationId: string }> {
+  let deviceId = await ui.store.get(KEYS.aiDevice);
+  if (!deviceId) {
+    deviceId = iaNewId();
+    void ui.store.put(KEYS.aiDevice, deviceId);
+  }
+  let conversationId = await ui.store.get(KEYS.aiConversation);
+  if (!conversationId) {
+    conversationId = iaNewId();
+    void ui.store.put(KEYS.aiConversation, conversationId);
+  }
+  return { deviceId, conversationId };
+}
+
+// AI-CHAT.1 — punto de partida de una conversación nueva: la ruta activa con su
+// próximo waypoint y los que faltan (máx. 24). Sin posición, van todos.
+function activeRouteSnapshot(ui: UiState): Record<string, unknown> | undefined {
+  const active = ui.active();
+  if (!active) return undefined;
+  const geometry = active.variant
+    ? ui.geometry.get(`${active.code}|${active.variant}`)
+    : firstGeometry(ui, active.code);
+  const entity = entryOf(ui, active.code);
+  const nav = activeNav(ui);
+  const pos = ui.position();
+  const snapshot: Record<string, unknown> = {
+    code: active.code,
+    chapter: active.chapter,
+    variant: active.variant,
+  };
+  if (entity) {
+    snapshot.title = entity.title;
+    snapshot.from = entity.from;
+    snapshot.to = entity.to;
+  }
+  if (pos) snapshot.position = { lat: pos.lat, lon: pos.lon };
+  if (nav) {
+    snapshot.nextWaypoint = {
+      name: nav.fix.nextName,
+      lat: nav.fix.nextLat,
+      lon: nav.fix.nextLon,
+    };
+    snapshot.remainingNm = Math.round(nav.remainingNm * 10) / 10;
+  }
+  const coords = geometry?.coords ?? [];
+  const names = geometry?.names ?? [];
+  const start = nav ? nav.fix.nextIndex : 0;
+  const remaining: Array<{ name: string; lat: number; lon: number }> = [];
+  for (let index = start; index < coords.length && remaining.length < 24; index++) {
+    const coord = coords[index];
+    if (!coord) continue;
+    remaining.push({ name: names[index] ?? `WP${index + 1}`, lat: coord[1], lon: coord[0] });
+  }
+  if (remaining.length > 0) snapshot.waypoints = remaining;
+  return snapshot;
+}
+
 function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void {
   body.append(el("h2", { class: "hn-h2" }, "IA"));
   body.append(
@@ -2291,6 +2375,11 @@ function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void
     });
   }
 
+  const activeCard = el("div", { class: "hn-ia-active" });
+  body.append(activeCard);
+  const chat = el("div", { class: "hn-ia-chat" });
+  body.append(chat);
+
   const form = el("div", { class: "hn-ia-form" });
   const input = el("textarea", {
     class: "hn-search hn-ia-input",
@@ -2299,24 +2388,196 @@ function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void
   });
   input.setAttribute("aria-label", "Consulta para la IA");
   const ask = el("button", { class: "hn-btn hn-btn-primary", type: "button" }, "Consultar");
+  const clearHistory = el(
+    "button",
+    { class: "hn-btn hn-ia-clear", type: "button" },
+    "Borrar historial",
+  );
+  clearHistory.hidden = true;
   const status = el("p", { class: "hn-muted hn-ia-status" });
-  form.append(input, el("div", { class: "hn-actions" }, ask), status);
+  form.append(input, el("div", { class: "hn-actions" }, ask, clearHistory), status);
   body.append(form);
-
-  const result = el("div", { class: "hn-ia-result" });
-  body.append(result);
 
   const selected = ui.selected();
   const entry = selected ? entryOf(ui, selected.code) : null;
+
+  let deviceId = "";
+  let conversationId = "";
+  let messages: AiChatMessage[] = [];
+  let currentProposal: RouteProposal | null = null;
+  let currentWarnings: string[] = [];
+  let currentProvider: AiAnswer["provider"] = "workers-ai";
+  let currentModel = "";
   let busy = false;
+  let ready = false;
+
+  const renderActive = (): void => {
+    clear(activeCard);
+    const active = ui.active();
+    if (!active) return;
+    const own = ownRouteById(active.code);
+    const entity = entryOf(ui, active.code);
+    const nav = activeNav(ui);
+    const pos = ui.position();
+    const title = own
+      ? own.name
+      : entity
+        ? `${entity.code} ${entity.from} → ${entity.to}`
+        : active.code;
+    const card = el("div", { class: "hn-card hn-ia-active-card" });
+    card.append(el("div", { class: "hn-card-title" }, "Ruta activa"));
+    card.append(el("p", { class: "hn-line" }, title));
+    card.append(el("p", { class: "hn-muted" }, `Código: ${active.code}`));
+    const grid = el("div", { class: "hn-nav-grid" });
+    grid.append(
+      navCell(
+        "Próximo",
+        nav
+          ? nav.fix.nextName || `${formatLat(nav.fix.nextLat)} ${formatLon(nav.fix.nextLon)}`
+          : "—",
+      ),
+      navCell("Faltan", nav ? dst(ui, nav.remainingNm) : "—"),
+      navCell("Posición", pos ? `${formatLat(pos.lat)} ${formatLon(pos.lon)}` : "sin posición"),
+    );
+    card.append(grid);
+    activeCard.append(card);
+  };
+
+  cleanup.push(
+    effect(() => {
+      ui.active();
+      ui.position();
+      untracked(renderActive);
+    }),
+  );
+
+  function setCurrentFrom(proposal: RouteProposal | null): void {
+    currentProposal = null;
+    currentWarnings = [];
+    currentProvider = "workers-ai";
+    currentModel = "";
+    const last = [...messages].reverse().find((message) => message.role === "assistant" && message.proposal);
+    const source = last?.proposal ?? proposal;
+    if (!source) return;
+    const hydrated = hydrateProposal(source, [], undefined);
+    currentProposal = hydrated.proposal;
+    currentWarnings = hydrated.warnings;
+  }
+
+  function renderThread(): void {
+    clear(chat);
+    clearHistory.hidden = messages.length === 0;
+    if (messages.length === 0) {
+      chat.append(
+        el(
+          "p",
+          { class: "hn-muted hn-ia-empty" },
+          "Empezá la conversación: la ruta activa y tu posición son el punto de partida.",
+        ),
+      );
+      return;
+    }
+    let lastAssistant = -1;
+    messages.forEach((message, index) => {
+      if (message.role === "assistant") lastAssistant = index;
+    });
+    messages.forEach((message, index) => {
+      const assistant = message.role === "assistant";
+      const node = el(
+        "div",
+        { class: `hn-ia-msg ${assistant ? "hn-ia-msg-assistant" : "hn-ia-msg-user"}` },
+      );
+      node.append(el("div", { class: "hn-ia-msg-text" }, message.text));
+      if (index === lastAssistant && (currentProposal !== null || currentWarnings.length > 0)) {
+        node.append(
+          iaResultCard(
+            ui,
+            { provider: currentProvider, model: currentModel },
+            currentProposal,
+            currentWarnings,
+            { onApplied: applyProposal },
+          ),
+        );
+      }
+      chat.append(node);
+    });
+  }
+
+  function resetConversation(deleteOnline: boolean): void {
+    const oldConversation = conversationId;
+    if (deleteOnline && deviceId !== "" && oldConversation !== "") {
+      void deleteChatHistory(deviceId, oldConversation).catch(() => undefined);
+    }
+    messages = [];
+    currentProposal = null;
+    currentWarnings = [];
+    currentProvider = "workers-ai";
+    currentModel = "";
+    iaSession = null;
+    conversationId = iaNewId();
+    void ui.store
+      .remove(KEYS.aiConversation)
+      .then(() => ui.store.put(KEYS.aiConversation, conversationId));
+    renderThread();
+  }
+
+  function applyProposal(route: OwnRoute): void {
+    resetConversation(true);
+    followOwn(ui, route);
+  }
+
+  const loadHistory = async (): Promise<void> => {
+    const ids = await ensureChatIds(ui);
+    if (!alive) return;
+    deviceId = ids.deviceId;
+    conversationId = ids.conversationId;
+
+    if (navigator.onLine === false) {
+      if (iaSession && iaSession.conversationId === conversationId) {
+        messages = iaSession.messages;
+        setCurrentFrom(null);
+      }
+      status.textContent = "Sin conexión: el historial no está disponible.";
+      ready = true;
+      input.disabled = false;
+      ask.disabled = false;
+      renderThread();
+      return;
+    }
+
+    try {
+      const history = await loadChatHistory(deviceId, conversationId);
+      if (!alive) return;
+      messages = history.messages;
+      iaSession = { conversationId, messages, activeRoute: history.activeRoute };
+      setCurrentFrom(history.proposal);
+    } catch {
+      if (iaSession && iaSession.conversationId === conversationId) {
+        messages = iaSession.messages;
+        setCurrentFrom(null);
+        status.textContent = "Historial no disponible: sigo con la copia de esta sesión.";
+      } else {
+        messages = [];
+        status.textContent = "Historial no disponible.";
+      }
+    } finally {
+      if (!alive) return;
+      ready = true;
+      input.disabled = false;
+      ask.disabled = false;
+      renderThread();
+    }
+  };
+
+  input.disabled = true;
+  ask.disabled = true;
 
   const consultar = async (): Promise<void> => {
     const message = input.value.trim();
-    if (message === "" || busy) return;
+    if (message === "" || busy || !ready) return;
     busy = true;
     input.disabled = true;
     ask.disabled = true;
-    clear(result);
 
     const pos = ui.position();
     const context: Record<string, unknown> = {
@@ -2324,6 +2585,10 @@ function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void
       month: MONTH_NAME[ui.month() - 1] ?? "",
     };
     if (entry) context.route = { code: entry.code, title: entry.title };
+
+    // Solo la primera consulta manda la ruta activa; después manda el snapshot.
+    const snapshot = messages.length === 0 ? activeRouteSnapshot(ui) : undefined;
+    if (snapshot) context.activeRoute = snapshot;
 
     const selectedCode = entry?.code;
     const candidates = ui.index.routes.length > 0
@@ -2348,8 +2613,27 @@ function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void
     }
 
     try {
-      const answer = await askRouteProposal({ message, context, evidence });
+      let answer: AiChatAnswer;
+      try {
+        answer = await askRouteChat({
+          deviceId,
+          conversationId,
+          message,
+          context,
+          evidence,
+          ...(snapshot ? { activeRoute: snapshot } : {}),
+        });
+      } catch (err) {
+        // Worker viejo sin /v1/chat: /v1/proposal sigue disponible sin historial.
+        if (err instanceof AiError && err.status === 404) {
+          const legacy = await askRouteProposal({ message, context, evidence });
+          answer = { ...legacy, messages: [], activeRoute: null };
+        } else {
+          throw err;
+        }
+      }
       if (!alive) return;
+
       let landmask: Landmask | undefined;
       if (!proposalBaseInCatalog(answer.proposal.base, details)) {
         status.textContent = "Validando la propuesta con la máscara de tierra…";
@@ -2361,13 +2645,25 @@ function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void
         if (!alive) return;
       }
       const hydrated = hydrateProposal(answer.proposal, details, landmask);
+      currentProposal = hydrated.proposal;
+      currentWarnings = [...answer.warnings, ...hydrated.warnings];
+      currentProvider = answer.provider;
+      currentModel = answer.model;
+
+      const userTurn: AiChatMessage = { role: "user", text: message, at: Date.now() };
+      const assistantTurn: AiChatMessage = {
+        role: "assistant",
+        text: answer.proposal.explanation ?? "",
+        at: Date.now() + 1,
+        proposal: answer.proposal,
+      };
+      const stored =
+        !answer.warnings.includes("historial no disponible") && answer.messages.length > 0;
+      messages = stored ? answer.messages : [...messages, userTurn, assistantTurn];
+      iaSession = { conversationId, messages, activeRoute: answer.activeRoute };
+      input.value = "";
       status.textContent = "";
-      result.replaceChildren(
-        iaResultCard(ui, result, answer, hydrated.proposal, [
-          ...answer.warnings,
-          ...hydrated.warnings,
-        ]),
-      );
+      renderThread();
     } catch (err) {
       if (!alive) return;
       status.textContent = iaErrorMessage(err);
@@ -2380,6 +2676,10 @@ function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void
     }
   };
 
+  clearHistory.addEventListener("click", () => {
+    resetConversation(true);
+    status.textContent = "";
+  });
   ask.addEventListener("click", () => void consultar());
   input.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter" && !ev.shiftKey) {
@@ -2387,6 +2687,8 @@ function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void
       void consultar();
     }
   });
+
+  void loadHistory();
 }
 
 // AI-ROUTE.1 — la máscara de tierra se pide una sola vez por sesión.
@@ -2439,20 +2741,22 @@ function iaSourceLabel(source: ProposalSource): string {
 
 function iaResultCard(
   ui: UiState,
-  host: HTMLElement,
-  answer: AiAnswer,
+  meta: { provider: AiAnswer["provider"]; model: string },
   maybeProposal: RouteProposal | null,
   warnings: string[],
+  options: { onApplied?: (route: OwnRoute) => void } = {},
 ): HTMLElement {
   const card = el("div", { class: "hn-card hn-ia-card" });
   card.append(el("div", { class: "hn-card-title" }, "Propuesta"));
-  card.append(
-    el(
-      "p",
-      { class: "hn-muted" },
-      `Proveedor: ${answer.provider === "workers-ai" ? "Workers AI" : "NIM"} · Modelo: ${answer.model}`,
-    ),
-  );
+  if (meta.model !== "") {
+    card.append(
+      el(
+        "p",
+        { class: "hn-muted" },
+        `Proveedor: ${meta.provider === "workers-ai" ? "Workers AI" : "NIM"} · Modelo: ${meta.model}`,
+      ),
+    );
+  }
 
   if (!maybeProposal) {
     if (warnings.length > 0) {
@@ -2468,11 +2772,6 @@ function iaResultCard(
         "No se crea una ruta que cruce tierra. Elegí una ruta del catálogo o reformulá la consulta.",
       ),
     );
-    const noActions = el("div", { class: "hn-actions hn-ia-actions" });
-    const descartarSinRuta = el("button", { class: "hn-btn", type: "button" }, "Descartar");
-    descartarSinRuta.addEventListener("click", () => clear(host));
-    noActions.append(descartarSinRuta);
-    card.append(noActions);
     return card;
   }
 
@@ -2510,20 +2809,21 @@ function iaResultCard(
   }
 
   const actions = el("div", { class: "hn-actions hn-ia-actions" });
-  const crear = el("button", { class: "hn-btn hn-btn-primary", type: "button" }, "Crear ruta");
+  const crear = el("button", { class: "hn-btn hn-btn-primary", type: "button" }, "Aplicar ruta");
   crear.addEventListener("click", () => {
     crear.disabled = true;
-    createOwnFromProposal(ownCtx(ui), proposal);
-    ui.tab.set("rutas");
-    if (ui.sheet() === "peek") ui.sheet.set("half");
+    const route = createOwnFromProposal(ownCtx(ui), proposal);
+    if (options.onApplied) {
+      options.onApplied(route);
+    } else {
+      followOwn(ui, route);
+    }
   });
   const gpx = el("button", { class: "hn-btn", type: "button" }, "Descargar GPX");
   gpx.addEventListener("click", () => {
     downloadText("propuesta-ia.gpx", "application/gpx+xml", proposalToGpx(proposal));
   });
-  const descartar = el("button", { class: "hn-btn", type: "button" }, "Descartar");
-  descartar.addEventListener("click", () => clear(host));
-  actions.append(crear, gpx, descartar);
+  actions.append(crear, gpx);
   card.append(el("p", { class: "hn-muted" }, "La ruta original no se modifica."), actions);
   return card;
 }

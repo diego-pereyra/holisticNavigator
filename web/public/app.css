@@ -2625,3 +2625,50 @@ body[data-hn-sheet="peek"] .hn-sim-badge { display: block; }
 .hn-ia-actions {
   margin-top: 12px;
 }
+
+/* Chat IA (AI-CHAT.1): ruta activa arriba, hilo de turnos debajo. */
+.hn-ia-active {
+  margin: 0 0 12px;
+}
+.hn-ia-active-card .hn-card-title {
+  margin-bottom: 4px;
+}
+.hn-ia-active-card .hn-nav-grid {
+  margin-top: 8px;
+}
+.hn-ia-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 0 12px;
+}
+.hn-ia-empty {
+  margin: 0;
+}
+.hn-ia-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--hn-line);
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.hn-ia-msg-user {
+  align-self: flex-end;
+  background: var(--hn-panel-2);
+}
+.hn-ia-msg-assistant {
+  align-self: stretch;
+  background: var(--hn-panel);
+}
+.hn-ia-msg-text {
+  font-size: 14px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.hn-ia-msg .hn-ia-card {
+  margin: 0;
+}

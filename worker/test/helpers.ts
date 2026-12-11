@@ -1,4 +1,64 @@
-import type { Env } from "../src/env.d.ts";
+import type { Env, KvChatBinding } from "../src/env.d.ts";
+
+export interface MemoryKv extends KvChatBinding {
+  map: Map<string, string>;
+  lastPutOptions?: { expirationTtl?: number };
+}
+
+export function memoryKv(initial: Record<string, string> = {}): MemoryKv {
+  const map = new Map(Object.entries(initial));
+  const kv: MemoryKv = {
+    map,
+    lastPutOptions: undefined,
+    async get(key) {
+      return map.get(key) ?? null;
+    },
+    async put(key, value, options) {
+      kv.lastPutOptions = options;
+      map.set(key, value);
+    },
+    async delete(key) {
+      map.delete(key);
+    },
+  };
+  return kv;
+}
+
+export const CHAT_DEVICE = "device-12345678";
+export const CHAT_CONVERSATION = "conversation-12345678";
+
+export function chatRequest(
+  body: unknown,
+  headers: Record<string, string> = {},
+): Request {
+  return new Request("https://hn-ai.example/v1/chat", {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  });
+}
+
+export function chatGetRequest(
+  deviceId: string = CHAT_DEVICE,
+  conversationId: string = CHAT_CONVERSATION,
+  headers: Record<string, string> = {},
+): Request {
+  const url = new URL("https://hn-ai.example/v1/chat");
+  url.searchParams.set("deviceId", deviceId);
+  url.searchParams.set("conversationId", conversationId);
+  return new Request(url, { method: "GET", headers });
+}
+
+export function chatDeleteRequest(
+  body: unknown,
+  headers: Record<string, string> = {},
+): Request {
+  return new Request("https://hn-ai.example/v1/chat", {
+    method: "DELETE",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  });
+}
 
 export function validProposal(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {

@@ -25,9 +25,16 @@ export interface RateLimiterBinding {
   limit(options: { key: string }): Promise<{ success: boolean }>;
 }
 
+export interface KvChatBinding {
+  get(key: string): Promise<string | null>;
+  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
+  delete(key: string): Promise<void>;
+}
+
 export interface Env {
   AI: AiBinding;
   AI_RATE_LIMITER?: RateLimiterBinding;
+  AI_CHAT?: KvChatBinding;
   ALLOWED_ORIGINS: string;
   WORKERS_AI_MODEL: string;
   NIM_BASE_URL: string;
