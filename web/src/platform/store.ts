@@ -14,6 +14,7 @@ export const KEYS = {
   myRoutes: "hn.myRoutes",
   aiDevice: "hn.aiDevice",
   aiConversation: "hn.aiConversation",
+  aiRoute: "hn.aiRoute",
 } as const;
 
 export interface KeyValueStore {

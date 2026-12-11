@@ -2484,6 +2484,10 @@ function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void
 
   let deviceId = "";
   let conversationId = "";
+  // Última ruta que el navegante tuvo en mano (seguida o seleccionada),
+  // recordada en `hn.aiRoute`: si recarga y entra directo a IA, la
+  // conversación sigue sabiendo de qué ruta habla.
+  let rememberedRoute: Record<string, unknown> | null = null;
   let messages: AiChatMessage[] = [];
   let currentProposal: RouteProposal | null = null;
   let currentWarnings: string[] = [];
@@ -2616,6 +2620,12 @@ function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void
     if (!alive) return;
     deviceId = ids.deviceId;
     conversationId = ids.conversationId;
+    try {
+      const raw = await ui.store.get(KEYS.aiRoute);
+      rememberedRoute = raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
+    } catch {
+      rememberedRoute = null;
+    }
 
     if (navigator.onLine === false) {
       if (iaSession && iaSession.conversationId === conversationId) {
@@ -2671,10 +2681,17 @@ function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void
     };
     if (entry) context.route = { code: entry.code, title: entry.title };
 
-    // Cada consulta manda el snapshot vigente de la ruta activa: si seguiste
-    // otra ruta (propia o del libro) a mitad del hilo, el modelo la ve.
+    // Cada consulta manda el snapshot vigente de la ruta en mano (seguida o
+    // seleccionada) y lo recuerda en hn.aiRoute; si no hay ninguna ahora
+    // (recarga, ficha cerrada), usa la recordada para no perder el hilo.
     const snapshot = activeRouteSnapshot(ui);
-    if (snapshot) context.activeRoute = snapshot;
+    if (snapshot) {
+      context.activeRoute = snapshot;
+      rememberedRoute = snapshot;
+      void ui.store.put(KEYS.aiRoute, JSON.stringify(snapshot)).catch(() => undefined);
+    } else if (rememberedRoute) {
+      context.activeRoute = rememberedRoute;
+    }
 
     const selectedCode = entry?.code;
     const scored = ui.index.routes.length > 0
@@ -2715,7 +2732,7 @@ function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void
           message,
           context,
           evidence,
-          ...(snapshot ? { activeRoute: snapshot } : {}),
+          ...(context.activeRoute ? { activeRoute: context.activeRoute } : {}),
         });
       } catch (err) {
         // Worker viejo sin /v1/chat: /v1/proposal sigue disponible sin historial.
