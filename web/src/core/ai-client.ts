@@ -112,9 +112,10 @@ async function fetchWithTimeout(
 ): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), options.timeoutMs);
+  const fetchImpl = options.fetchImpl;
   try {
     try {
-      return await options.fetchImpl(url, { ...init, signal: controller.signal });
+      return await fetchImpl(url, { ...init, signal: controller.signal });
     } catch {
       if (controller.signal.aborted) {
         throw new AiError("network", TIMEOUT_MESSAGE);

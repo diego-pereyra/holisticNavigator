@@ -269,6 +269,21 @@ test("askRouteChat rechaza respuestas sin una propuesta válida", async () => {
   );
 });
 
+test("fetchImpl se invoca como función suelta, no como método (regresión: Illegal invocation)", async () => {
+  let observedThis: unknown = "sin llamar";
+  const fetchImpl = function (this: unknown) {
+    observedThis = this;
+    return Promise.resolve(jsonResponse({ ...sampleAnswer(), messages: [], activeRoute: null }));
+  } as unknown as typeof fetch;
+
+  await askRouteChat(
+    { deviceId: "device-12345678", conversationId: "conversation-12345678", message: "hola" },
+    { fetchImpl },
+  );
+
+  assert.equal(observedThis, undefined);
+});
+
 test("loadChatHistory pide GET con deviceId y conversationId", async () => {
   let capturedUrl = "";
   let capturedInit: RequestInit | undefined;
