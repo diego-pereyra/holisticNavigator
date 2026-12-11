@@ -357,9 +357,27 @@ test("la segunda consulta ve la propuesta anterior y conserva el snapshot de rut
   assert.equal(calls, 2);
   const secondContext = captured[1]?.content ?? "";
   assert.ok(secondContext.includes('"previousProposal":{"version":1'));
-  assert.ok(secondContext.includes('"code":"AN12"'), "conserva el snapshot original");
-  assert.ok(!secondContext.includes('"code":"OTRA"'), "no acepta una ruta activa nueva");
-  assert.ok(secondContext.includes('"recent"'));
+  assert.ok(secondContext.includes('"code":"OTRA"'), "acepta el snapshot actualizado de la ruta activa");
+
+  await handleRequest(
+    chatRequest({
+      deviceId: CHAT_DEVICE,
+      conversationId: CHAT_CONVERSATION,
+      message: "tercera",
+    }),
+    env,
+    {
+      workersAi: async (messages) => {
+        calls += 1;
+        captured = messages;
+        return validProposalJson({ explanation: "tercera propuesta" });
+      },
+    },
+  );
+  assert.equal(calls, 3);
+  const thirdContext = captured[1]?.content ?? "";
+  assert.ok(thirdContext.includes('"code":"OTRA"'), "sin snapshot nuevo conserva el guardado");
+  assert.ok(thirdContext.includes('"recent"'));
   assert.ok(secondContext.includes('"role":"user"'));
 });
 

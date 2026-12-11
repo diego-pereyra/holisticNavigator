@@ -578,13 +578,13 @@ async function handleChat(
   const key = await chatKey(input.deviceId, input.conversationId);
   const stored = await readChatState(env, key, warnings);
   const history = stored?.messages ?? [];
-  const isNewConversation = history.length === 0;
 
-  // La ruta activa se acepta solo al empezar el hilo; después manda el snapshot.
-  const requestedActive =
-    isNewConversation && isRecord(input.context?.activeRoute)
-      ? input.context.activeRoute
-      : undefined;
+  // La ruta activa se actualiza con el snapshot más reciente que traiga cada
+  // consulta (el front manda la ruta vigente en cada turno); si no viene, se
+  // conserva el guardado.
+  const requestedActive = isRecord(input.context?.activeRoute)
+    ? input.context.activeRoute
+    : undefined;
   const activeRoute = requestedActive ?? stored?.activeRoute;
 
   const chatState: ChatState = {

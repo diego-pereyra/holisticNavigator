@@ -2322,6 +2322,15 @@ function activeRouteSnapshot(ui: UiState): Record<string, unknown> | undefined {
     snapshot.title = entity.title;
     snapshot.from = entity.from;
     snapshot.to = entity.to;
+  } else if (active.chapter === "own") {
+    const own = ownRouteById(active.code);
+    if (own) {
+      snapshot.title = own.name;
+      const first = own.waypoints[0];
+      const last = own.waypoints[own.waypoints.length - 1];
+      if (first) snapshot.from = first.name;
+      if (last && own.waypoints.length > 1) snapshot.to = last.name;
+    }
   }
   if (pos) snapshot.position = { lat: pos.lat, lon: pos.lon };
   if (nav) {
@@ -2343,6 +2352,39 @@ function activeRouteSnapshot(ui: UiState): Record<string, unknown> | undefined {
   }
   if (remaining.length > 0) snapshot.waypoints = remaining;
   return snapshot;
+}
+
+// Aviso permanente en cada propuesta de la IA: orienta, no reemplaza la
+// preparación de la travesía.
+const IA_AVISO =
+  "Información ilustrativa: bajá el pronóstico del tiempo y optimizá la ruta para tu tipo de viaje (Confort, Crucero, Regata o Costera).";
+
+// Con una ruta propia activa, la conversación arranca sobre esa ruta: traemos
+// las rutas del libro de la misma región (hasta 600 nm del centro de su
+// trazado) para que la IA la compare con el conocimiento de Cornell.
+function regionalCandidates(ui: UiState, limit = 3): IndexEntry[] {
+  const active = ui.active();
+  if (!active || active.chapter !== "own") return [];
+  const geometry = ui.geometry.get(`${active.code}|${active.variant}`);
+  if (!geometry || geometry.coords.length === 0) return [];
+  let minLat = 90;
+  let maxLat = -90;
+  let minLon = 180;
+  let maxLon = -180;
+  for (const [lon, lat] of geometry.coords) {
+    minLat = Math.min(minLat, lat);
+    maxLat = Math.max(maxLat, lat);
+    minLon = Math.min(minLon, lon);
+    maxLon = Math.max(maxLon, lon);
+  }
+  const centerLat = (minLat + maxLat) / 2;
+  const centerLon = (minLon + maxLon) / 2;
+  return ui.index.routes
+    .map((entry) => ({ entry, d: bboxDistanceNm(entry, centerLat, centerLon) }))
+    .filter((x) => x.d <= 600)
+    .sort((a, b) => a.d - b.d)
+    .slice(0, limit)
+    .map((x) => x.entry);
 }
 
 function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void {
@@ -2586,14 +2628,23 @@ function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void
     };
     if (entry) context.route = { code: entry.code, title: entry.title };
 
-    // Solo la primera consulta manda la ruta activa; después manda el snapshot.
-    const snapshot = messages.length === 0 ? activeRouteSnapshot(ui) : undefined;
+    // Cada consulta manda el snapshot vigente de la ruta activa: si seguiste
+    // otra ruta (propia o del libro) a mitad del hilo, el modelo la ve.
+    const snapshot = activeRouteSnapshot(ui);
     if (snapshot) context.activeRoute = snapshot;
 
     const selectedCode = entry?.code;
-    const candidates = ui.index.routes.length > 0
+    const scored = ui.index.routes.length > 0
       ? selectEvidenceEntries(ui.index, message, selectedCode, 3)
       : [];
+    const seen = new Set(scored.map((e) => e.code));
+    const candidates = [...scored];
+    for (const e of regionalCandidates(ui, 3)) {
+      if (!seen.has(e.code)) {
+        seen.add(e.code);
+        candidates.push(e);
+      }
+    }
     const codes = candidates.map((e) => e.code);
     status.textContent = codes.length > 0
       ? `Rutas consideradas: ${codes.join(", ")} · Consultando…`
@@ -2646,7 +2697,7 @@ function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void
       }
       const hydrated = hydrateProposal(answer.proposal, details, landmask);
       currentProposal = hydrated.proposal;
-      currentWarnings = [...answer.warnings, ...hydrated.warnings];
+      currentWarnings = [...answer.warnings, ...hydrated.warnings, IA_AVISO];
       currentProvider = answer.provider;
       currentModel = answer.model;
 
