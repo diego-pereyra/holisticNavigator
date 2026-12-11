@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 
 import { parseFact, type RouteDetail, type RouteVariant } from "./catalog.ts";
 import { decodeLandmask, LANDMASK_BYTES, type Landmask } from "./routing/landmask.ts";
-import { hydrateProposal } from "./ai-route.ts";
+import { hydrateProposal, isPlaceholderProposal, proposalLengthNm } from "./ai-route.ts";
 import type { RouteProposal } from "./route-proposal.ts";
 
 function loadChapter(chapter: string): RouteDetail[] {
@@ -180,4 +180,32 @@ test("hidratación no pierde ventana, fuentes ni explicación", () => {
   assert.deepEqual(result.proposal.sources, input.sources);
   assert.deepEqual(result.proposal.constraints, input.constraints);
   assert.equal(result.proposal.explanation, input.explanation);
+});
+
+test("proposalLengthNm e isPlaceholderProposal detectan la propuesta degenerada", () => {
+  const placeholder: RouteProposal = {
+    version: 1,
+    op: "new",
+    base: null,
+    sources: [],
+    waypoints: [
+      { name: "Position actual", lat: -34.9, lon: -56.2, role: "origin", mandatory: true },
+      { name: "Destino desconocido", lat: -34.9, lon: -56.2, role: "destination", mandatory: true },
+    ],
+  };
+  assert.equal(proposalLengthNm(placeholder), 0);
+  assert.ok(isPlaceholderProposal(placeholder));
+
+  const real: RouteProposal = {
+    version: 1,
+    op: "new",
+    base: null,
+    sources: [],
+    waypoints: [
+      { name: "Montevideo", lat: -34.9, lon: -56.2, role: "origin", mandatory: true },
+      { name: "Buenos Aires", lat: -34.6, lon: -58.4, role: "destination", mandatory: true },
+    ],
+  };
+  assert.ok(proposalLengthNm(real) > 100);
+  assert.ok(!isPlaceholderProposal(real));
 });

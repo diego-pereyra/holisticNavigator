@@ -217,3 +217,25 @@ export function hydrateProposal(
     ],
   };
 }
+
+// AI-CHAT.1 — largo total de la propuesta en millas náuticas: suma de los
+// tramos entre waypoints consecutivos.
+export function proposalLengthNm(proposal: RouteProposal): number {
+  const points = proposal.waypoints;
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!;
+    const b = points[i]!;
+    total += haversineNm(a.lat, a.lon, b.lat, b.lon);
+  }
+  return total;
+}
+
+// Una "propuesta" de menos de 1 nm en total no es una ruta: es la forma que
+// tiene el modelo de contestar una consulta informativa (origen y destino en
+// el mismo punto). La UI no la muestra como ruta.
+export const PLACEHOLDER_ROUTE_NM = 1;
+
+export function isPlaceholderProposal(proposal: RouteProposal): boolean {
+  return proposalLengthNm(proposal) < PLACEHOLDER_ROUTE_NM;
+}

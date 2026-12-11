@@ -127,7 +127,7 @@ import {
   type AiEvidence,
 } from "../core/ai-client.ts";
 import { proposalToGpx, type ProposalSource, type RouteProposal } from "../core/route-proposal.ts";
-import { hydrateProposal } from "../core/ai-route.ts";
+import { hydrateProposal, isPlaceholderProposal } from "../core/ai-route.ts";
 import { loadLandmask, type Landmask } from "../core/routing/landmask.ts";
 import { navigate, haversineNm, trackLengthNm, pointAlongTrack, type RouteTrack, type NavFix, type LonLat } from "../core/navigation.ts";
 import type { OwnRoute } from "../core/routes-own.ts";
@@ -2502,7 +2502,8 @@ function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void
     const source = last?.proposal ?? proposal;
     if (!source) return;
     const hydrated = hydrateProposal(source, [], undefined);
-    currentProposal = hydrated.proposal;
+    currentProposal =
+      hydrated.proposal && !isPlaceholderProposal(hydrated.proposal) ? hydrated.proposal : null;
     currentWarnings = hydrated.warnings;
   }
 
@@ -2696,7 +2697,8 @@ function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void
         if (!alive) return;
       }
       const hydrated = hydrateProposal(answer.proposal, details, landmask);
-      currentProposal = hydrated.proposal;
+      currentProposal =
+        hydrated.proposal && !isPlaceholderProposal(hydrated.proposal) ? hydrated.proposal : null;
       currentWarnings = [...answer.warnings, ...hydrated.warnings, IA_AVISO];
       currentProvider = answer.provider;
       currentModel = answer.model;
