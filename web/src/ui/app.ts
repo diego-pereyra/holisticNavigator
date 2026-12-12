@@ -2327,11 +2327,32 @@ function trackBboxDistanceNm(coords: [number, number][], lat: number, lon: numbe
 // (p.ej. mirando una ruta del libro en otro mar): se manda la ruta completa.
 const FOLLOW_NAV_MAX_NM = 100;
 
-function activeRouteSnapshot(ui: UiState): Record<string, unknown> | undefined {
+type RutaEnManoState = "siguiendo" | "seleccionada" | "recordada";
+
+// La ruta que la conversación considera «esta ruta»: la seguida; si no, la
+// seleccionada (ficha abierta); si no, la última ruta propia editada.
+function rutaEnMano(
+  ui: UiState,
+): { code: string; chapter: string; variant: string | null; state: RutaEnManoState } | null {
   const active = ui.active();
-  const picked = active ?? ui.selected();
+  if (active) {
+    return { code: active.code, chapter: active.chapter, variant: active.variant, state: "siguiendo" };
+  }
+  const selected = ui.selected();
+  if (selected) {
+    return { code: selected.code, chapter: selected.chapter, variant: null, state: "seleccionada" };
+  }
+  const lastOwn = [...ownRoutes()].sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  if (lastOwn) {
+    return { code: lastOwn.id, chapter: "own", variant: null, state: "recordada" };
+  }
+  return null;
+}
+
+function activeRouteSnapshot(ui: UiState): Record<string, unknown> | undefined {
+  const picked = rutaEnMano(ui);
   if (!picked) return undefined;
-  const variant = active ? active.variant : null;
+  const variant = picked.variant;
   let geometry: Geometry | null = variant
     ? ui.geometry.get(`${picked.code}|${variant}`) ?? null
     : firstGeometry(ui, picked.code);
@@ -2347,14 +2368,14 @@ function activeRouteSnapshot(ui: UiState): Record<string, unknown> | undefined {
   const entity = entryOf(ui, picked.code);
   const pos = ui.position();
   const coords = geometry?.coords ?? [];
-  const navRaw = active ? activeNav(ui) : null;
+  const navRaw = picked.state === "siguiendo" ? activeNav(ui) : null;
   const nav =
     navRaw && pos && trackBboxDistanceNm(coords, pos.lat, pos.lon) <= FOLLOW_NAV_MAX_NM
       ? navRaw
       : null;
   const snapshot: Record<string, unknown> = {
     code: picked.code,
-    state: active ? "siguiendo" : "seleccionada",
+    state: picked.state,
   };
   if (picked.chapter) snapshot.chapter = picked.chapter;
   if (variant) snapshot.variant = variant;
@@ -2499,12 +2520,11 @@ function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void
   const renderActive = (): void => {
     clear(activeCard);
     const active = ui.active();
-    const selected = ui.selected();
-    const target = active ?? selected;
+    const target = rutaEnMano(ui);
     if (!target) return;
     const own = ownRouteById(target.code);
     const entity = entryOf(ui, target.code);
-    const nav = active ? activeNav(ui) : null;
+    const nav = target.state === "siguiendo" ? activeNav(ui) : null;
     const pos = ui.position();
     const title = own
       ? own.name
@@ -2512,7 +2532,17 @@ function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void
         ? `${entity.code} ${entity.from} → ${entity.to}`
         : target.code;
     const card = el("div", { class: "hn-card hn-ia-active-card" });
-    card.append(el("div", { class: "hn-card-title" }, active ? "Ruta activa" : "Ruta seleccionada"));
+    card.append(
+      el(
+        "div",
+        { class: "hn-card-title" },
+        target.state === "siguiendo"
+          ? "Ruta activa"
+          : target.state === "seleccionada"
+            ? "Ruta seleccionada"
+            : "Última ruta propia",
+      ),
+    );
     card.append(el("p", { class: "hn-line" }, title));
     card.append(el("p", { class: "hn-muted" }, `Código: ${target.code}`));
     const grid = el("div", { class: "hn-nav-grid" });
