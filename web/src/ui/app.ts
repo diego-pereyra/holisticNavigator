@@ -2117,7 +2117,9 @@ function renderWeatherLegend(
 function goTo(ui: UiState, tab: TabName): void {
   endOwn();
   endOwnEdit();
-  ui.selected.set(null);
+  // AI-CHAT.1 — cambiar de tab NO deselecciona: la ruta marcada sigue pintada
+  // en el mapa y sigue siendo la ruta en mano para la IA. Solo "‹ Rutas"
+  // (closeFicha) deselecciona.
   ui.tab.set(tab);
   if (ui.sheet() === "peek") ui.sheet.set("half");
 }
@@ -2329,18 +2331,21 @@ const FOLLOW_NAV_MAX_NM = 100;
 
 type RutaEnManoState = "siguiendo" | "seleccionada" | "recordada";
 
-// La ruta que la conversación considera «esta ruta»: la seguida; si no, la
-// seleccionada (ficha abierta); si no, la última ruta propia editada.
+// La ruta que la conversación considera «esta ruta»: la marcada (ficha
+// abierta); si no, la seguida; si no, la última ruta propia editada.
 function rutaEnMano(
   ui: UiState,
 ): { code: string; chapter: string; variant: string | null; state: RutaEnManoState } | null {
+  const selected = ui.selected();
   const active = ui.active();
+  if (selected) {
+    if (active && active.code === selected.code) {
+      return { code: active.code, chapter: active.chapter, variant: active.variant, state: "siguiendo" };
+    }
+    return { code: selected.code, chapter: selected.chapter, variant: null, state: "seleccionada" };
+  }
   if (active) {
     return { code: active.code, chapter: active.chapter, variant: active.variant, state: "siguiendo" };
-  }
-  const selected = ui.selected();
-  if (selected) {
-    return { code: selected.code, chapter: selected.chapter, variant: null, state: "seleccionada" };
   }
   const lastOwn = [...ownRoutes()].sort((a, b) => b.updatedAt - a.updatedAt)[0];
   if (lastOwn) {
