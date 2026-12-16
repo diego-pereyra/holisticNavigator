@@ -772,6 +772,21 @@ export async function handleRequest(
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    return handleRequest(request, env);
+    try {
+      return await handleRequest(request, env);
+    } catch (error) {
+      // Sin CORS la respuesta ni siquiera llega al front y el navegador la
+      // muestra como falla de red ("No pude hablar con el servidor de IA").
+      const origin = request.headers.get("Origin");
+      const headers = baseCorsHeaders(origin, parseAllowedOrigins(env.ALLOWED_ORIGINS));
+      headers.set("Content-Type", "application/json; charset=utf-8");
+      const message = error instanceof Error ? error.message : String(error);
+      console.error("hn-ai: excepción no manejada", message);
+      return jsonResponse(
+        { error: "internal", message: "El servicio de IA tuvo un problema. Probá de nuevo." },
+        500,
+        headers,
+      );
+    }
   },
 };
