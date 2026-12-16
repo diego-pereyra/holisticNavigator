@@ -343,6 +343,10 @@ async function generate(
         };
       }
 
+      console.error(
+        "hn-ai: " + provider.name + " devolvió texto no parseable",
+        text.slice(0, 400),
+      );
       messages = correctionMessages(messages, text);
       lastTimedOut = false;
     }
