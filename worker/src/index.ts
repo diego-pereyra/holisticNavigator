@@ -5,6 +5,7 @@ import type { RouteProposal } from "../../web/src/core/route-proposal.ts";
 import {
   appendChatTurn,
   chatPromptContext,
+  formatActiveRouteBlock,
   latestProposal,
   normalizeChatState,
   type ChatState,
@@ -594,7 +595,10 @@ async function handleChat(
   if (activeRoute !== undefined) chatState.activeRoute = activeRoute;
 
   const modelContext: Record<string, unknown> = { ...(input.context ?? {}) };
-  delete modelContext.activeRoute;
+  if (activeRoute !== undefined) {
+    modelContext.activeRoute = activeRoute;
+    modelContext.activeRouteBlock = formatActiveRouteBlock(activeRoute);
+  }
   modelContext.chat = chatPromptContext(chatState);
 
   const generated = await generate(

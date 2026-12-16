@@ -356,7 +356,10 @@ test("la segunda consulta ve la propuesta anterior y conserva el snapshot de rut
   );
   assert.equal(calls, 2);
   const secondContext = captured[1]?.content ?? "";
-  assert.ok(secondContext.includes('"previousProposal":{"version":1'));
+  // La propuesta del turno 1 es de AN12 y la ruta vigente ahora es OTRA: no
+  // llega al modelo (la vigente sobreescribe lo que había en memoria).
+  assert.ok(!secondContext.includes('"previousProposal":{"version":1'));
+  assert.ok(secondContext.includes('"activeRouteBlock"'), "arma el bloque legible de la ruta vigente");
   assert.ok(secondContext.includes('"code":"OTRA"'), "acepta el snapshot actualizado de la ruta activa");
 
   await handleRequest(

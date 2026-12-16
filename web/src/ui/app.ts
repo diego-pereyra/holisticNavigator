@@ -2403,6 +2403,15 @@ function activeRouteSnapshot(ui: UiState): Record<string, unknown> | undefined {
     snapshot.remainingNm = Math.round(nav.remainingNm * 10) / 10;
   }
   const names = geometry?.names ?? [];
+  const wpName = (index: number): string => names[index] ?? `WP${index + 1}`;
+  if (coords.length > 0) {
+    const first = coords[0]!;
+    snapshot.origin = { name: wpName(0), lat: first[1], lon: first[0] };
+  }
+  if (coords.length > 1) {
+    const last = coords[coords.length - 1]!;
+    snapshot.destination = { name: wpName(coords.length - 1), lat: last[1], lon: last[0] };
+  }
   const start = nav ? nav.fix.nextIndex : 0;
   const remaining: Array<{ name: string; lat: number; lon: number }> = [];
   for (let index = start; index < coords.length && remaining.length < 24; index++) {
