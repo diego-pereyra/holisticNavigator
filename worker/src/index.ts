@@ -325,6 +325,10 @@ async function generate(
         lastTimedOut = false;
       } catch (error) {
         lastTimedOut = error instanceof TimeoutError;
+        console.error(
+          "hn-ai: proveedor " + provider.name + " falló",
+          error instanceof Error ? error.message : String(error),
+        );
         break;
       }
 
