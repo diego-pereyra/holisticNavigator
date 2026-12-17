@@ -110,20 +110,35 @@ async function fetchWithTimeout(
   init: RequestInit,
   options: ResolvedOptions,
 ): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), options.timeoutMs);
-  const fetchImpl = options.fetchImpl;
-  try {
+  const attempt = async (): Promise<Response> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), options.timeoutMs);
+    const fetchImpl = options.fetchImpl;
     try {
-      return await fetchImpl(url, { ...init, signal: controller.signal });
-    } catch {
-      if (controller.signal.aborted) {
-        throw new AiError("network", TIMEOUT_MESSAGE);
+      try {
+        return await fetchImpl(url, { ...init, signal: controller.signal });
+      } catch (err) {
+        console.error("hn-ai: fallo de red", init.method, url, err);
+        if (controller.signal.aborted) {
+          throw new AiError("network", TIMEOUT_MESSAGE);
+        }
+        throw new AiError("network", NETWORK_MESSAGE);
       }
-      throw new AiError("network", NETWORK_MESSAGE);
+    } finally {
+      clearTimeout(timer);
     }
-  } finally {
-    clearTimeout(timer);
+  };
+
+  try {
+    return await attempt();
+  } catch (err) {
+    // HTTP/3 (QUIC) y redes móviles sueltan conexiones ajenas al servicio:
+    // un reintento por conexión nueva recupera la mayoría de los casos.
+    if (err instanceof AiError && err.code === "network") {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      return await attempt();
+    }
+    throw err;
   }
 }
 

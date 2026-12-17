@@ -146,6 +146,23 @@ test("traduce los errores HTTP a códigos", async () => {
   }
 });
 
+test("un fallo de red suelto reintenta y recupera", async () => {
+  let calls = 0;
+  const fetchImpl = fakeFetch(async () => {
+    calls += 1;
+    if (calls === 1) throw new TypeError("Failed to fetch");
+    return jsonResponse({ ...sampleAnswer(), messages: [], activeRoute: null });
+  });
+
+  const answer = await askRouteChat(
+    { deviceId: "device-12345678", conversationId: "conversation-12345678", message: "hola" },
+    { fetchImpl },
+  );
+
+  assert.equal(calls, 2);
+  assert.ok(answer.proposal);
+});
+
 test("error de red devuelve network", async () => {
   const fetchImpl = fakeFetch(async () => {
     throw new TypeError("falló la conexión");
