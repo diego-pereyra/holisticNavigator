@@ -12,7 +12,7 @@ import {
   type ChatTurn,
 } from "../../web/src/core/ai-chat.ts";
 import { buildMessages, type ModelMessage } from "./prompt.ts";
-import { parseModelProposal } from "./parse.ts";
+import { extractJson, parseModelProposal } from "./parse.ts";
 import type { Env, Evidence, EvidenceType, ProposalInput } from "./env.d.ts";
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -291,6 +291,50 @@ interface GenerationFailure {
   timedOut: boolean;
 }
 
+function salvageInformational(text: string, input: ProposalInput): RouteProposal | null {
+  const extracted = extractJson(text);
+  if (!extracted.ok) return null;
+  const value = extracted.value;
+  if (!isRecord(value)) return null;
+  if (value.version !== 1) return null;
+  if (Array.isArray(value.waypoints) && value.waypoints.length > 0) return null;
+  if (typeof value.explanation !== "string" || value.explanation.trim() === "") return null;
+
+  const context = isRecord(input.context) ? input.context : {};
+  const position = isRecord(context.position) ? context.position : {};
+  const lat = typeof position.lat === "number" ? position.lat : 0;
+  const lon = typeof position.lon === "number" ? position.lon : 0;
+
+  const endpoint = (
+    raw: unknown,
+    label: "origin" | "destination",
+  ): { name: string; lat: number; lon: number; role: "origin" | "destination"; mandatory: true } => {
+    if (
+      isRecord(raw) &&
+      typeof raw.name === "string" &&
+      raw.name.trim() !== "" &&
+      typeof raw.lat === "number" &&
+      typeof raw.lon === "number"
+    ) {
+      return { name: raw.name, lat: raw.lat, lon: raw.lon, role: label, mandatory: true };
+    }
+    return { name: "Posición actual", lat, lon, role: label, mandatory: true };
+  };
+
+  const origin = endpoint(value.origin, "origin");
+  const destination = endpoint(value.destination, "destination");
+  return {
+    version: 1,
+    op: "new",
+    base: null,
+    origin,
+    destination,
+    waypoints: [origin, destination],
+    sources: [],
+    explanation: value.explanation,
+  };
+}
+
 async function generate(
   input: ProposalInput,
   env: Env,
@@ -347,6 +391,21 @@ async function generate(
         "hn-ai: " + provider.name + " devolvió texto no parseable",
         text.slice(0, 400),
       );
+
+      // Respuesta informativa sin ruta: el modelo contesta con waypoints
+      // vacíos (el contrato pide 2). Si el resto del JSON es válido, se
+      // rescata como placeholder — el front no lo muestra como ruta.
+      const salvaged = salvageInformational(text, input);
+      if (salvaged) {
+        return {
+          ok: true,
+          proposal: salvaged,
+          provider: provider.name,
+          model: provider.model,
+          warnings: [...parsed.warnings, "respuesta informativa sin ruta"],
+        };
+      }
+
       messages = correctionMessages(messages, text);
       lastTimedOut = false;
     }

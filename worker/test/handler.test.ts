@@ -396,6 +396,41 @@ test("sin AI_CHAT el chat funciona y avisa historial no disponible", async () =>
   assert.equal((body.messages as unknown[]).length, 2);
 });
 
+test("respuesta informativa sin waypoints se rescata como placeholder", async () => {
+  const kv = memoryKv();
+  const env = baseEnv({ AI_CHAT: kv });
+  const informativa = JSON.stringify({
+    version: 1,
+    op: "new",
+    base: null,
+    origin: null,
+    destination: null,
+    waypoints: [],
+    sources: [],
+    explanation: "No hay una ruta activa: seguí una del libro o creá una.",
+  });
+  const response = await handleRequest(
+    chatRequest({
+      deviceId: CHAT_DEVICE,
+      conversationId: CHAT_CONVERSATION,
+      message: "que ruta es esta?",
+      context: { position: { lat: -34.9, lon: -56.2 }, month: "diciembre" },
+    }),
+    env,
+    { workersAi: async () => informativa },
+  );
+  assert.equal(response.status, 200);
+  const body = (await response.json()) as Record<string, unknown>;
+  const proposal = body.proposal as Record<string, unknown>;
+  assert.equal((proposal.waypoints as unknown[]).length, 2);
+  assert.equal(proposal.explanation, "No hay una ruta activa: seguí una del libro o creá una.");
+  assert.equal(proposal.base, null);
+  assert.ok((body.warnings as string[]).includes("respuesta informativa sin ruta"));
+  const origin = proposal.origin as Record<string, unknown>;
+  assert.equal(origin.lat, -34.9);
+  assert.equal(origin.name, "Posición actual");
+});
+
 test("el hilo se recorta a 20 turnos", async () => {
   const kv = memoryKv();
   const env = baseEnv({ AI_CHAT: kv });
