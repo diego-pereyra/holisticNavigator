@@ -2533,7 +2533,6 @@ function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void
 
   const renderActive = (): void => {
     clear(activeCard);
-    const active = ui.active();
     const target = rutaEnMano(ui);
     if (!target) return;
     const own = ownRouteById(target.code);
@@ -2736,6 +2735,7 @@ function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void
     } else if (rememberedRoute) {
       context.activeRoute = rememberedRoute;
     }
+    const activeRouteForAi: Record<string, unknown> | undefined = snapshot ?? rememberedRoute ?? undefined;
 
     const selectedCode = entry?.code;
     const scored = ui.index.routes.length > 0
@@ -2776,7 +2776,7 @@ function renderIa(ui: UiState, body: HTMLElement, cleanup: (() => void)[]): void
           message,
           context,
           evidence,
-          ...(context.activeRoute ? { activeRoute: context.activeRoute } : {}),
+          ...(activeRouteForAi ? { activeRoute: activeRouteForAi } : {}),
         });
       } catch (err) {
         // Worker viejo sin /v1/chat: /v1/proposal sigue disponible sin historial.
