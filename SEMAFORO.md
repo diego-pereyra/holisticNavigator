@@ -1,67 +1,42 @@
 ADELANTE
 
-TAREA ÚNICA: BUG-NAV.1 — El próximo waypoint sigue el rumbo al destino.
+TAREA ÚNICA: AI-CHAT.1b — Typecheck limpio del chat.
 
-Contexto: reportado 2026-12-10, postergado de AI-CHAT.1. Al activar una ruta y estar cerca de
-ella, `navigate()` elige el waypoint más cercano —a veces uno ya pasado— en vez del siguiente en
-el sentido de avance hacia el destino. La navegación tiene que respetar la dirección de la ruta
-desde el waypoint de salida hasta el de llegada: nunca puede marcar como “próximo” un punto que
-ya quedó atrás.
+Contexto: BUG-NAV.1 se cerró con tests/build/CI verdes, pero la revisión del arquitecto encontró
+dos errores preexistentes de `tsc` en `web/src/ui/app.ts`, herederos de AI-CHAT.1. La aceptación
+de AI-CHAT.1 exigía `npx tsc --noEmit -p web/tsconfig.json` verde y no lo está. Son errores de
+tipado, no de comportamiento:
+
+- `src/ui/app.ts(2536,11): error TS6133: 'active' is declared but its value is never read.`
+- `src/ui/app.ts(2773,37): error TS2345: ... activeRoute?: {} ... no es asignable a
+  Record<string, unknown> | undefined`.
 
 Archivos permitidos:
-- `web/src/core/navigation.ts` y `web/src/core/navigation.test.ts`.
-- `web/src/ui/app.ts` solo si hace falta ajustar el consumo de `NavFix` en `activeNav`,
-  `remainingToDest` o el cálculo de millas restantes.
+- `web/src/ui/app.ts` (únicamente las dos correcciones de tipado).
 - `SEMAFORO.md`: solo `Status:done` al final.
 - No tocar `AGENTS.md`, `docs/`, `queue/`, `BLOCKERS.md`, `.opencode/`, `sponsors/`, ni cambios
-  ajenos. No rehacer AI-CHAT.1 ni tocar el Worker de IA.
+  ajenos. No tocar `web/src/core/navigation.ts` ni repetir BUG-NAV.1.
 
-Contrato que NO cambia:
-- `navigate(track, lat, lon): NavFix | null` con los mismos campos (`nextIndex`, `nextName`,
-  `nextIsDest`, `nextCorrected`, `nextLon`, `nextLat`, `bearingDeg`, `distanceNm`, `xteNm`,
-  `alongNm`, `legNm`, `legIndex`).
-- La ruta se recorre en el orden de `track.coords`: índice 0 = salida, último índice = destino.
-- `xteNm` conserva el signo actual (positivo a estribor, negativo a babor) y `project()` sigue
-  disponible con la misma firma.
-
-Algoritmo:
-1. Calcular, para cada tramo `i` (`coords[i]` → `coords[i+1]`), la distancia perpendicular al
-   segmento con `project()`. Si la proyección cae fuera del tramo (`alongNm < 0` o
-   `alongNm > legNm`), la distancia al tramo es la distancia al extremo más cercano; si cae
-   dentro, es `abs(xteNm)`.
-2. Elegir el tramo con **menor distancia al segmento**. En empate (dentro de 0,1 nm) gana el
-   tramo con mayor progreso acumulado desde la salida (`suma de legNm anteriores + alongNm
-   dentro del tramo`), y si sigue empatado, el de mayor índice. Así, al estar encima de un
-   waypoint compartido por dos tramos, se elige el tramo saliente, no el entrante.
-3. Fijar `legIndex = i` y `nextIndex = min(i + 1, n - 1)`. Nunca elegir el waypoint entrante
-   cuando la posición está más allá de él en el sentido de avance, aunque esté más cerca.
-4. `alongNm` devuelto se recorta a `[0, legNm]` del tramo elegido (evita distancias restantes
-   negativas en `remainingToDest`). `xteNm` y `legNm` son los del tramo elegido; si la
-   proyección cae fuera del tramo, `xteNm` se conserva con signo.
-5. Si la posición está antes del primer waypoint (o sobre él), `nextIndex = 1`.
-   Si está más allá del último waypoint, `nextIndex = n - 1` y las millas restantes son 0.
-
-Tests nuevos en `navigation.test.ts` (además de los existentes):
-- Posición antes del primer waypoint y sobre el primer waypoint → `nextIndex = 1`.
-- Posición en medio de un tramo → `nextIndex = i + 1`, con XTE coherente.
-- Posición apenas pasada un waypoint intermedio, pero más cerca de él que del siguiente →
-  `nextIndex` es el siguiente hacia el destino, nunca el pasado.
-- Posición justo encima de un waypoint intermedio compartido por dos tramos → gana el tramo
-  saliente por progreso, `nextIndex = i + 1`.
-- Posición después del destino → `nextIndex = n - 1`, `alongNm <= legNm`, millas restantes 0.
-- Tramo con giro pronunciado/cerca de dos tramos: elige el sentido de avance, no el punto más
-  cercano detrás.
+Correcciones:
+1. En `renderActive`, quitar la declaración `const active = ui.active();` si no se usa, o usarla
+   solo si es necesaria para preservar el comportamiento actual. No cambiar la lógica de la tarjeta.
+2. En `consultar`, el objeto enviado a `askRouteChat` debe tipar `activeRoute` como
+   `Record<string, unknown>`. `context.activeRoute` sale de `Record<string, unknown>` y por eso
+   se infiere `{}`. Usar una variable local tipada (p. ej. `activeRouteForAi`) asignada desde
+   `snapshot` o `rememberedRoute`, y pasarla en el spread; mantener exactamente el comportamiento
+   actual: el snapshot vigente manda, si no hay snapshot usa el recordado, si no hay ninguno no
+   manda la clave. No cambiar prompts, mensajes, claves ni la UI.
 
 Aceptación:
-- `cd web && npm test` verde (incluye `navigation.test.ts` y `kinematics.test.ts`).
-- `bash scripts/build-web.sh`, `bash scripts/budget.sh` y
-  `npx tsc --noEmit -p web/tsconfig.json` verdes.
-- Commit `BUG-NAV.1: el próximo waypoint sigue el rumbo al destino`, push a `origin/main`.
-- Verificar `Deploy to GitHub Pages` en success (smoke real).
-- La ficha de ruta activa sigue mostrando tramo, XTE y ETA coherentes; no se inventan nombres
-  de capas, colores ni claves.
+- `cd web && npx tsc --noEmit -p tsconfig.json` termina sin errores (ejecutar `source scripts/env.sh`
+  antes; el `npx` de la raíz es un shim roto, usar el de `web/`).
+- `cd web && npm test`, `bash scripts/build-web.sh`, `bash scripts/budget.sh` verdes.
+- `git diff` del commit toca solo `web/src/ui/app.ts` y `SEMAFORO.md`.
+- Commit `AI-CHAT.1b: typecheck limpio del chat`, push a `origin/main`, `Deploy to GitHub Pages`
+  en success.
+- Escribir `Status:done` como última línea de este archivo y parar (el hook no está corriendo).
 
 Al terminar: tests, build, commit, push, verificar CI y escribir `Status:done` como última línea
 de este archivo.
 
-Status:done
+Status: ready
