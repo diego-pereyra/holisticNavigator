@@ -80,48 +80,80 @@ export function navigate(track: RouteTrack, lat: number, lon: number): NavFix | 
   const n = track.coords.length;
   if (n < 2) return null;
 
-  let bestIdx = -1;
-  let bestAbs = Number.MAX_VALUE;
+  const EPS_NM = 0.1;
+  let bestIdx = 0;
+  let bestSegDist = Number.POSITIVE_INFINITY;
+  let bestProgress = Number.NEGATIVE_INFINITY;
   let bestXte = 0;
   let bestAlong = 0;
   let bestLeg = 0;
+  let bestAlongClamped = 0;
 
-  let nearestIdx = 1;
-  let nearestDist = Number.MAX_VALUE;
-
+  let cumBefore = 0;
   for (let i = 0; i < n - 1; i++) {
     const a = track.coords[i]!;
     const b = track.coords[i + 1]!;
     const pr = project(a[1], a[0], b[1], b[0], lat, lon);
-    const dA = haversineNm(lat, lon, a[1], a[0]);
-    const dB = haversineNm(lat, lon, b[1], b[0]);
-    if (dA < nearestDist) {
-      nearestDist = dA;
-      nearestIdx = i;
-    }
-    if (dB < nearestDist) {
-      nearestDist = dB;
-      nearestIdx = i + 1;
-    }
-    if (pr.alongNm < 0 || pr.alongNm > pr.legNm) continue;
-    if (Math.abs(pr.xteNm) < bestAbs) {
-      bestAbs = Math.abs(pr.xteNm);
+    const alongClamped = Math.max(0, Math.min(pr.legNm, pr.alongNm));
+    const segDist =
+      pr.alongNm < 0
+        ? haversineNm(lat, lon, a[1], a[0])
+        : pr.alongNm > pr.legNm
+          ? haversineNm(lat, lon, b[1], b[0])
+          : Math.abs(pr.xteNm);
+    const progress = cumBefore + alongClamped;
+    const better =
+      segDist < bestSegDist - EPS_NM ||
+      (Math.abs(segDist - bestSegDist) <= EPS_NM && progress > bestProgress + 1e-9) ||
+      (Math.abs(segDist - bestSegDist) <= EPS_NM &&
+        Math.abs(progress - bestProgress) <= 1e-9 &&
+        i > bestIdx);
+    if (better) {
+      bestIdx = i;
+      bestSegDist = segDist;
+      bestProgress = progress;
       bestXte = pr.xteNm;
       bestAlong = pr.alongNm;
       bestLeg = pr.legNm;
-      bestIdx = i;
+      bestAlongClamped = alongClamped;
     }
+    cumBefore += pr.legNm;
   }
 
-  let legIndex: number;
-  let nextIndex: number;
-  if (bestIdx >= 0) {
-    legIndex = bestIdx;
-    nextIndex = Math.min(bestIdx + 1, n - 1);
-  } else {
-    const ni = Math.max(1, Math.min(nearestIdx, n - 1));
-    legIndex = ni - 1;
-    nextIndex = ni;
+  const last = n - 1;
+  const lastCoord = track.coords[last]!;
+  const firstCoord = track.coords[0]!;
+  const distToFirst = haversineNm(lat, lon, firstCoord[1], firstCoord[0]);
+  const distToLast = haversineNm(lat, lon, lastCoord[1], lastCoord[0]);
+
+  let legIndex = bestIdx;
+  let nextIndex = Math.min(bestIdx + 1, last);
+  let xteNm = bestXte;
+  let alongNm = bestAlongClamped;
+  let legNm = bestLeg;
+
+  if (distToFirst <= 1e-9) {
+    legIndex = 0;
+    nextIndex = Math.min(1, last);
+    const a = track.coords[0]!;
+    const b = track.coords[1]!;
+    const pr = project(a[1], a[0], b[1], b[0], lat, lon);
+    xteNm = pr.xteNm;
+    legNm = pr.legNm;
+    alongNm = 0;
+  } else if (distToLast <= 1e-9 || (bestIdx === n - 2 && bestAlong >= bestLeg)) {
+    legIndex = n - 2;
+    nextIndex = last;
+    const a = track.coords[n - 2]!;
+    const b = track.coords[last]!;
+    const pr = project(a[1], a[0], b[1], b[0], lat, lon);
+    xteNm = pr.xteNm;
+    legNm = pr.legNm;
+    alongNm = legNm;
+  } else if (bestIdx === 0 && bestAlong < 0) {
+    legIndex = 0;
+    nextIndex = Math.min(1, last);
+    alongNm = 0;
   }
 
   const wp = track.coords[nextIndex]!;
@@ -134,9 +166,9 @@ export function navigate(track: RouteTrack, lat: number, lon: number): NavFix | 
     nextLat: wp[1],
     bearingDeg: initialBearingDeg(lat, lon, wp[1], wp[0]),
     distanceNm: haversineNm(lat, lon, wp[1], wp[0]),
-    xteNm: bestXte,
-    alongNm: bestAlong,
-    legNm: bestLeg,
+    xteNm,
+    alongNm,
+    legNm,
     legIndex,
   };
 }
